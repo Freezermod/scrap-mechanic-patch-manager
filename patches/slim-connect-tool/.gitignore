@@ -1,0 +1,4 @@
+__pycache__/
+.venv/
+/releases/
+/runtime/SlimConnectToolRuntime.dll

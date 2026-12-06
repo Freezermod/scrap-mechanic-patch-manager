@@ -1,0 +1,5 @@
+__pycache__/
+.venv/
+*.pyc
+/Patch-Manager/dist/
+/patches/noclip/runtime/NoclipLuaProxy.dll

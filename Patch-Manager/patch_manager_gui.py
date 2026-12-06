@@ -1,0 +1,520 @@
+"""Desktop interface for the Scrap Mechanic Patch Manager."""
+
+import json
+import os
+from pathlib import Path
+import sys
+
+from PySide6.QtCore import QProcess, Qt, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices, QFont, QIcon
+from PySide6.QtWidgets import (
+    QApplication,
+    QComboBox,
+    QFileDialog,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QInputDialog,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
+
+from patch_manager import NOCLIP
+from patch_manager_config import APP_ID, Settings, config_path
+from patch_sources import catalog
+
+
+MANAGER = Path(__file__).with_name("patch_manager.py").resolve()
+DEFAULT_KEY = "V"
+KEY_NAMES = [*("ABCDEFGHIJKLMNOPQRSTUVWXYZ"), *(f"F{i}" for i in range(1, 13))]
+STYLE = """
+QWidget { background: #181a1b; color: #f1eee8; font-size: 14px; }
+QFrame#panel { background: #222526; border: 1px solid #373b3c; border-radius: 12px; }
+QFrame#divider { background: #373b3c; }
+QLabel { background: transparent; }
+QLabel#title { font-size: 29px; font-weight: 700; }
+QLabel#section, QLabel#patchTitle { font-size: 16px; font-weight: 650; }
+QLabel#secondary, QLabel#message { color: #acb0af; font-size: 13px; }
+QLabel#error { color: #ffb3a7; font-size: 13px; }
+QLabel#state { border-radius: 7px; padding: 5px 9px; font-size: 12px; font-weight: 650; }
+QLabel#state[kind="enabled"] { background: #2c4436; color: #b2e7c6; }
+QLabel#state[kind="disabled"] { background: #343839; color: #d2d5d3; }
+QLabel#state[kind="error"] { background: #513632; color: #ffc2b9; }
+QLabel#state[kind="idle"] { background: #343839; color: #d2d5d3; }
+QComboBox, QLineEdit, QPushButton {
+    border: 1px solid #474c4d; border-radius: 8px; padding: 7px 12px;
+    min-height: 20px;
+}
+QComboBox, QLineEdit { background: #191b1c; selection-background-color: #8c5838; }
+QPushButton { background: #2c3031; font-weight: 600; }
+QPushButton:hover { background: #383d3e; }
+QLineEdit:focus, QPushButton:focus { border-color: #f3ad76; }
+QPushButton[primary="true"] { background: #f3ad76; border-color: #f3ad76; color: #251a13; }
+QPushButton[primary="true"]:hover { background: #ffc294; }
+QPushButton:disabled, QPushButton[primary="true"]:disabled, QLineEdit:disabled {
+    background: #282b2c; color: #989c9b; border-color: #3c4142;
+}
+QPushButton#configLink { border-color: transparent; background: transparent; color: #f3ad76; }
+QPushButton#configLink:hover { background: #2c3031; }
+QPushButton#configLink:focus { border-color: #f3ad76; }
+"""
+
+
+def refresh_style(widget):
+    widget.style().unpolish(widget)
+    widget.style().polish(widget)
+
+
+def label(text, name=None):
+    widget = QLabel(text)
+    widget.setTextFormat(Qt.TextFormat.PlainText)
+    if name:
+        widget.setObjectName(name)
+    return widget
+
+
+class PatchRow(QWidget):
+    def __init__(self, name, description):
+        super().__init__()
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(12)
+        layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+
+        copy = QVBoxLayout()
+        copy.setSpacing(4)
+        copy.addWidget(label(name, "patchTitle"))
+        summary = label(description, "secondary")
+        summary.setWordWrap(True)
+        copy.addWidget(summary)
+        self.detail = label("", "secondary")
+        self.detail.setWordWrap(True)
+        self.detail.hide()
+        copy.addWidget(self.detail)
+        layout.addLayout(copy, 1)
+
+        actions = QVBoxLayout()
+        actions.setSpacing(5)
+        self.state = label("Waiting", "state")
+        self.state.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        actions.addWidget(self.state)
+        self.button = QPushButton("Enable")
+        self.button.setAccessibleName(f"Enable {name}")
+        self.button.setMinimumWidth(100)
+        self.button.setEnabled(False)
+        self.name = name
+        self.copy_layout = copy
+        actions.addWidget(self.button)
+        self.update_button = QPushButton("Update")
+        self.rollback_button = QPushButton("Roll back")
+        actions.addWidget(self.update_button)
+        actions.addWidget(self.rollback_button)
+        layout.addLayout(actions)
+
+    def update_status(self, result, has_path, busy, error=None):
+        if not has_path:
+            state, kind = "Choose path", "idle"
+        elif not result:
+            state, kind = ("Checking…" if busy else "Unknown"), "idle"
+        elif "error" in result:
+            state, kind = "Unavailable", "error"
+            error = result["error"]
+        else:
+            enabled = result["enabled"]
+            state, kind = ("Enabled", "enabled") if enabled else ("Disabled", "disabled")
+            error = error or result.get("native_settings_error")
+        if result and result.get("version"):
+            state += f" · {result['version']}"
+
+        self.state.setText(state)
+        self.state.setProperty("kind", kind)
+        refresh_style(self.state)
+        self.detail.setObjectName("error" if error else "secondary")
+        self.detail.setText(error or "")
+        self.detail.setVisible(bool(error))
+        refresh_style(self.detail)
+
+        action = "Disable" if kind == "enabled" else "Enable"
+        self.button.setText(action)
+        self.button.setAccessibleName(f"{action} {self.name}")
+        self.button.setProperty("primary", kind == "disabled")
+        downloadable = bool(result and result.get("update_available"))
+        needs_package = bool(result and result.get("version") is None and kind == "disabled")
+        needs_recovery = bool(result and result.get("error", "").startswith("Update recovery pending."))
+        self.button.setEnabled(not busy and not needs_package and kind in ("enabled", "disabled"))
+        refresh_style(self.button)
+        self.update_button.setVisible(downloadable or needs_package or needs_recovery)
+        self.update_button.setEnabled(not busy and has_path)
+        self.update_button.setText(
+            f"Update to {result['available_version']}" if downloadable else "Download" if needs_package else "Update"
+        )
+        self.rollback_button.setVisible(bool(result and result.get("can_rollback")))
+        self.rollback_button.setEnabled(not busy and has_path)
+
+
+class PatchManagerWindow(QWidget):
+    def __init__(self, settings_file=None):
+        super().__init__()
+        self.settings_file = settings_file if settings_file is not None else config_path()
+        self.results = {}
+        self.action_error = {}
+        self.command = None
+        self.close_when_done = False
+        self.patches = catalog()
+        self.setWindowTitle("Scrap Mechanic Patch Manager")
+        self.setMinimumWidth(650)
+        self.resize(820, 585)
+        self.setStyleSheet(STYLE)
+
+        self.process = QProcess(self)
+        self.process.finished.connect(self.finish)
+        self.process.errorOccurred.connect(self.process_error)
+        self.path_timer = QTimer(self)
+        self.path_timer.setSingleShot(True)
+        self.path_timer.setInterval(450)
+        self.path_timer.timeout.connect(self.refresh)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(28, 23, 28, 20)
+        layout.setSpacing(16)
+        heading = QHBoxLayout()
+        heading.addWidget(label("Patch Manager", "title"), 1)
+        self.refresh_button = QPushButton("Refresh")
+        self.refresh_button.clicked.connect(self.refresh)
+        heading.addWidget(self.refresh_button)
+        self.check_button = QPushButton("Check updates")
+        self.check_button.clicked.connect(lambda: self.run("check"))
+        heading.addWidget(self.check_button)
+        self.sources_button = QPushButton("Patch sources…")
+        self.sources_button.clicked.connect(self.edit_sources)
+        heading.addWidget(self.sources_button)
+        layout.addLayout(heading)
+
+        paths, paths_layout = self.panel("Paths")
+        form = QGridLayout()
+        form.setHorizontalSpacing(12)
+        form.setVerticalSpacing(9)
+        self.fields = {}
+        self.browse_buttons = []
+        for row, (key, name, placeholder) in enumerate((
+            ("game", "Game installation", "Folder containing Release/ScrapMechanic.exe"),
+            ("user_data", "User data", "Folder named User_<Steam ID>"),
+        )):
+            field = QLineEdit()
+            field.setAccessibleName(name)
+            field.setPlaceholderText(placeholder)
+            field.textChanged.connect(self.path_changed)
+            field.returnPressed.connect(self.refresh)
+            browse = QPushButton("Browse…")
+            browse.setAccessibleName(f"Browse for {name.lower()}")
+            browse.clicked.connect(lambda checked=False, key=key: self.browse(key))
+            form.addWidget(label(name), row, 0)
+            form.addWidget(field, row, 1)
+            form.addWidget(browse, row, 2)
+            self.fields[key] = field
+            self.browse_buttons.append(browse)
+        form.setColumnStretch(1, 1)
+        paths_layout.addLayout(form)
+        layout.addWidget(paths)
+
+        patches, self.patches_layout = self.panel("Patches")
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setWidget(patches)
+        layout.addWidget(scroll, 1)
+        self.build_patch_rows()
+        layout.addWidget(label("Close Scrap Mechanic before changing patches.", "secondary"))
+
+        footer = QHBoxLayout()
+        self.message = label("", "message")
+        self.message.setWordWrap(True)
+        footer.addWidget(self.message, 1)
+        open_config = QPushButton("Open config folder")
+        open_config.setObjectName("configLink")
+        open_config.setToolTip(str(self.settings_file.parent))
+        open_config.clicked.connect(self.open_config)
+        footer.addWidget(open_config)
+        layout.addLayout(footer)
+
+        self.saved_settings = Settings()
+        try:
+            self.saved_settings = Settings.read(self.settings_file)
+        except (OSError, ValueError) as error:
+            self.show_message(f"Could not read config. {error}", error=True)
+        for key, field in self.fields.items():
+            field.blockSignals(True)
+            field.setText(getattr(self.saved_settings, key))
+            field.setToolTip(field.text())
+            field.blockSignals(False)
+        self.render()
+        QTimer.singleShot(0, self.refresh)
+
+    def build_patch_rows(self):
+        patches_layout = self.patches_layout
+        while patches_layout.count() > 1:
+            patches_layout.takeAt(1).widget().deleteLater()
+        self.rows = {}
+        for index, (patch, entry) in enumerate(self.patches.items()):
+            if index:
+                divider = QFrame()
+                divider.setObjectName("divider")
+                divider.setFixedHeight(1)
+                patches_layout.addWidget(divider)
+            row = PatchRow(entry["name"], entry["description"])
+            row.button.clicked.connect(lambda checked=False, patch=patch: self.toggle(patch))
+            row.update_button.clicked.connect(lambda checked=False, patch=patch: self.run("update", patch))
+            row.rollback_button.clicked.connect(lambda checked=False, patch=patch: self.run("rollback", patch))
+            self.rows[patch] = row
+            if patch == NOCLIP:
+                key_row = QHBoxLayout()
+                key_row.addWidget(label("Toggle key", "secondary"))
+                self.noclip_key = QComboBox()
+                self.noclip_key.setAccessibleName("Noclip toggle key")
+                self.noclip_key.addItems(KEY_NAMES)
+                self.noclip_key.setCurrentText(DEFAULT_KEY)
+                self.noclip_key.currentTextChanged.connect(self.change_noclip_key)
+                key_row.addWidget(self.noclip_key)
+                key_row.addStretch()
+                row.copy_layout.addLayout(key_row)
+            patches_layout.addWidget(row)
+
+    def edit_sources(self):
+        choices = {"Add a patch": None}
+        choices.update({f"{entry['name']} ({patch})": patch for patch, entry in self.patches.items()})
+        choice, accepted = QInputDialog.getItem(self, "Patch sources", "Choose a patch", list(choices), editable=False)
+        if not accepted:
+            return
+        patch = choices[choice]
+        current = self.patches[patch]["source"] if patch else ""
+        source, accepted = QInputDialog.getText(
+            self, "Patch source", "Manifest URL from a publisher you trust", text=current
+        )
+        if accepted and source.strip():
+            args = ["add-source", source.strip()]
+            if patch:
+                args.extend(["--patch", patch])
+            self.command = ("add-source", patch)
+            self.render()
+            self.process.start(sys.executable, [str(MANAGER), *args])
+
+    @staticmethod
+    def panel(title):
+        panel = QFrame()
+        panel.setObjectName("panel")
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(17, 14, 17, 15)
+        layout.setSpacing(13)
+        layout.addWidget(label(title, "section"))
+        return panel, layout
+
+    def current_settings(self):
+        values = {}
+        for key, field in self.fields.items():
+            path = field.text().strip()
+            values[key] = os.path.abspath(os.path.expanduser(path)) if path else ""
+        return Settings(**values)
+
+    def save_paths(self):
+        settings = self.current_settings()
+        if settings != self.saved_settings:
+            try:
+                settings.write(self.settings_file)
+            except OSError as error:
+                self.show_message(f"Could not save paths. {error}", error=True)
+            else:
+                self.saved_settings = settings
+                self.show_message("Paths saved.")
+        return settings
+
+    def path_changed(self):
+        for field in self.fields.values():
+            field.setToolTip(field.text())
+        self.results.clear()
+        self.action_error.clear()
+        self.render()
+        self.path_timer.start()
+
+    def browse(self, key):
+        value = getattr(self.current_settings(), key)
+        initial = Path(value) if value else Path.home()
+        if not initial.is_dir():
+            initial = Path.home()
+        selected = QFileDialog.getExistingDirectory(
+            self, f"Choose {self.fields[key].accessibleName().lower()}", str(initial)
+        )
+        if selected:
+            self.fields[key].setText(selected)
+            self.refresh()
+
+    def show_message(self, text, error=False):
+        self.message.setObjectName("error" if error else "message")
+        self.message.setText(text)
+        refresh_style(self.message)
+
+    def open_config(self):
+        directory = self.settings_file.parent
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+        except OSError as error:
+            self.show_message(f"Could not open config folder. {error}", error=True)
+            return
+        if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(directory))):
+            self.show_message(f"Could not open {directory}", error=True)
+
+    def render(self):
+        settings = self.current_settings()
+        busy = self.command is not None
+        self.refresh_button.setEnabled(not busy)
+        self.check_button.setEnabled(not busy and bool(settings.game or settings.user_data))
+        self.sources_button.setEnabled(not busy)
+        for widget in (*self.fields.values(), *self.browse_buttons):
+            widget.setEnabled(not busy)
+        for patch, row in self.rows.items():
+            paths_ready = all(getattr(settings, path) for path in self.patches[patch]["paths"])
+            row.update_status(self.results.get(patch), paths_ready, busy,
+                              self.action_error.get(patch))
+        noclip = self.results.get(NOCLIP, {})
+        self.noclip_key.blockSignals(True)
+        self.noclip_key.setCurrentText(noclip.get("binding", DEFAULT_KEY))
+        self.noclip_key.setEnabled(not busy and "binding" in noclip)
+        self.noclip_key.blockSignals(False)
+
+    def change_noclip_key(self, key):
+        self.run("bind", NOCLIP, key=key)
+
+    def refresh(self):
+        if self.command is not None:
+            return
+        self.path_timer.stop()
+        settings = self.save_paths()
+        self.action_error.clear()
+        if not (settings.game or settings.user_data):
+            self.results.clear()
+            self.render()
+            return
+        self.run("status", settings=settings)
+
+    def toggle(self, patch):
+        state = self.results.get(patch, {})
+        if "enabled" in state:
+            self.run("disable" if state["enabled"] else "enable", patch)
+
+    def run(self, action, patch=None, settings=None, key=None):
+        if self.command is not None:
+            return
+        settings = settings if settings is not None else self.save_paths()
+        args = [str(MANAGER)]
+        if settings.game:
+            args += ["--game", settings.game]
+        if settings.user_data:
+            args += ["--user-data", settings.user_data]
+        args.append(action)
+        if patch:
+            self.action_error.pop(patch, None)
+            args.append(patch)
+            if action == "bind":
+                args.append(key)
+                self.show_message("Saving Noclip key…")
+            else:
+                verb = {"enable": "Enabling", "disable": "Disabling", "update": "Updating", "rollback": "Rolling back"}
+                self.show_message(f"{verb[action]} {self.patches[patch]['name']}…")
+        elif action == "check":
+            self.show_message("Checking for patch updates…")
+        self.command = (action, patch)
+        self.render()
+        self.process.start(sys.executable, args)
+
+    def finish(self):
+        if self.command is None:
+            return
+        action, patch = self.command
+        stdout = bytes(self.process.readAllStandardOutput()).decode(errors="replace")
+        stderr = bytes(self.process.readAllStandardError()).decode(errors="replace")
+        try:
+            result = json.loads(stdout)
+            if not isinstance(result, dict):
+                raise ValueError("Expected a JSON object.")
+        except ValueError:
+            self.handle_process_error(stderr.strip() or "The patch manager returned an invalid response.")
+            return
+
+        if action == "add-source":
+            if result.get("error"):
+                self.show_message(result["error"], error=True)
+                self.complete()
+                return
+            self.patches = catalog()
+            self.build_patch_rows()
+            self.complete()
+            self.show_message("Patch source saved.")
+            self.run("check")
+            return
+        if action in ("status", "check"):
+            self.results = result
+            if action == "check":
+                count = sum(row.get("update_available", False) for row in result.values())
+                failed = sum("error" in row for row in result.values())
+                if failed:
+                    self.show_message(f"{count} updates available. Could not check {failed} patches.", error=True)
+                else:
+                    self.show_message(f"{count} patch updates available." if count else "No updates found.")
+        elif "error" in result.get(patch, {}):
+            self.action_error[patch] = result[patch]["error"]
+            self.show_message(f"Could not {action} {self.patches[patch]['name']}.", error=True)
+        elif "enabled" in result.get(patch, {}):
+            self.results[patch] = result[patch]
+            if action == "bind":
+                self.show_message(f"Noclip toggle key set to {result[patch]['binding']}.")
+            elif action in ("update", "rollback"):
+                self.show_message(f"{self.patches[patch]['name']} is now on {result[patch]['version']}.")
+            else:
+                state = "enabled" if result[patch]["enabled"] else "disabled"
+                self.show_message(f"{self.patches[patch]['name']} {state}.")
+        else:
+            self.handle_process_error("The patch manager did not report the patch state.")
+            return
+        self.complete()
+
+    def process_error(self, error):
+        if error == QProcess.ProcessError.FailedToStart:
+            self.handle_process_error(self.process.errorString())
+
+    def handle_process_error(self, error):
+        if self.command and self.command[0] == "status":
+            self.results.clear()
+        self.show_message(error, error=True)
+        self.complete()
+
+    def complete(self):
+        self.command = None
+        self.render()
+        if self.close_when_done:
+            self.close()
+
+    def closeEvent(self, event):
+        if self.command is not None:
+            self.close_when_done = True
+            event.ignore()
+            return
+        self.save_paths()
+        super().closeEvent(event)
+
+
+def main():
+    app = QApplication(sys.argv)
+    app.setApplicationName("Scrap Mechanic Patch Manager")
+    app.setDesktopFileName(APP_ID)
+    app.setWindowIcon(QIcon.fromTheme("applications-games"))
+    app.setFont(QFont("Inter"))
+    window = PatchManagerWindow()
+    window.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

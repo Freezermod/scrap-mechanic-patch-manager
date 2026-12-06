@@ -1,0 +1,5 @@
+[project]
+name = "scrap-mechanics-mcp"
+version = "0.2.0"
+requires-python = ">=3.11"
+dependencies = ["mcp>=2.3,<3", "filelock>=3,<4"]

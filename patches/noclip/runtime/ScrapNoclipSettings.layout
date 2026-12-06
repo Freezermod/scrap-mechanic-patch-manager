@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MyGUI type="Layout" version="3.2.0">
+    <Widget type="Widget" skin="BackgroundPromptWide" name="BackPanel" position_real="0 0 0.375 0.49">
+        <Property key="InheritsAlpha" value="false"/>
+        <Widget type="TextBox" skin="TextBox" name="Title" position_real="0.08 0.12 0.84 0.13">
+            <Property key="Caption" value="Noclip"/>
+            <Property key="FontName" value="SM_HeaderLarge_Medium"/>
+            <Property key="TextAlign" value="Center"/>
+        </Widget>
+        <Widget type="TextBox" skin="TextBox" name="Speed" position_real="0.08 0.28 0.84 0.10">
+            <Property key="FontName" value="SM_Text"/>
+            <Property key="TextAlign" value="Center"/>
+        </Widget>
+        <Widget type="Widget" skin="PanelEmpty" name="Slider" position_real="0.13 0.39 0.74 0.10"/>
+        <Widget type="Button" skin="SecondaryButton" name="KeyboardLayout" position_real="0.14 0.55 0.72 0.11">
+            <Property key="FontName" value="SM_Button"/>
+            <Property key="TextAlign" value="Center"/>
+        </Widget>
+        <Widget type="Button" skin="SecondaryButton" name="ToggleKey" position_real="0.14 0.70 0.43 0.11">
+            <Property key="FontName" value="SM_Button"/>
+            <Property key="TextAlign" value="Center"/>
+        </Widget>
+        <Widget type="Button" skin="PrimaryButton" name="Close" position_real="0.61 0.70 0.25 0.11">
+            <Property key="Caption" value="Close"/>
+            <Property key="FontName" value="SM_Button"/>
+            <Property key="TextAlign" value="Center"/>
+        </Widget>
+    </Widget>
+</MyGUI>

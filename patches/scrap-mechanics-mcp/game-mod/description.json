@@ -1,0 +1,9 @@
+{
+  "allow_add_mods": true,
+  "description": "Let Scrap Mechanics MCP inspect and edit the creation this bridge is attached to.",
+  "localId": "6f28c93b-99e0-44d8-9b58-e36b768a08e2",
+  "name": "Scrap Mechanic MCP",
+  "type": "Blocks and Parts",
+  "version": 1,
+  "custom_icons": true
+}

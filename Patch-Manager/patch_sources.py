@@ -1,0 +1,291 @@
+"""Fetch and cache versioned patch packages from user-configured sources."""
+
+from dataclasses import asdict, dataclass
+import hashlib
+import io
+import json
+from pathlib import Path, PurePosixPath
+import re
+import shutil
+import stat
+import subprocess
+import tempfile
+from urllib.error import URLError
+from urllib.parse import quote, unquote, urljoin, urlsplit
+from urllib.request import urlopen
+import zipfile
+
+from patch_manager_config import config_path
+
+PROJECT = Path(__file__).resolve().parent.parent
+REPOSITORY = "Freezermod/scrap-mechanic-patch-manager"
+BUNDLED = {
+    "slim-connect-tool": ("Slim Connect Tool", "Thinner wires, gate symbols, and signal tracing.", ("game",),
+                          "slim_connect_tool.py"),
+    "scrap-mechanics-mcp": ("Scrap Mechanics MCP", "Edit the creation attached to a numbered in-game bridge.",
+                            ("user_data",), "scrap_mechanics_mcp.py"),
+    "noclip": ("Noclip", "Fly through obstacles in a locally hosted or multiplayer world.", ("game",),
+               "noclip_patch.py"),
+}
+BUNDLED_VERSION = "1.0.0"
+MAX_PACKAGE = 64 * 1024 * 1024
+PATCH_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
+
+
+def version_key(version):
+    if not isinstance(version, str) or not re.fullmatch(r"(0|[1-9][0-9]{0,8})(\.(0|[1-9][0-9]{0,8})){2}", version):
+        raise ValueError("Use a patch version in major.minor.patch form.")
+    return tuple(map(int, version.split(".")))
+
+
+def identifier(value):
+    if not isinstance(value, str) or len(value) > 64 or not PATCH_ID.fullmatch(value):
+        raise ValueError("Use a patch ID containing lowercase letters, digits and hyphens.")
+    return value
+
+
+def relative_path(value):
+    path = PurePosixPath(value)
+    if path.is_absolute() or not path.parts or ".." in path.parts or "\\" in value or ":" in value:
+        raise ValueError("Patch package contains an unsafe path.")
+    return path
+
+
+@dataclass(frozen=True)
+class Manifest:
+    id: str
+    name: str
+    description: str
+    version: str
+    entry_point: str
+    paths: tuple[str, ...]
+    archive: str
+    sha256: str
+
+    @classmethod
+    def parse(cls, value, source):
+        if not isinstance(value, dict) or value.get("schema") != 1:
+            raise ValueError("Unsupported patch manifest schema.")
+        try:
+            fields = {key: value[key] for key in cls.__dataclass_fields__}
+        except KeyError as err:
+            raise ValueError(f"Manifest is missing {err.args[0]}.") from err
+        identifier(fields["id"])
+        version_key(fields["version"])
+        for key in ("name", "description", "entry_point", "archive", "sha256"):
+            if not isinstance(fields[key], str) or not fields[key].strip():
+                raise ValueError(f"Manifest {key} must be text.")
+        if relative_path(fields["entry_point"]).suffix != ".py":
+            raise ValueError("Patch entry point must be a Python script.")
+        paths = fields["paths"]
+        if not isinstance(paths, list) or any(x not in ("game", "user_data") for x in paths):
+            raise ValueError("Patch paths must select game and/or user_data.")
+        if not re.fullmatch(r"[a-f0-9]{64}", fields["sha256"]):
+            raise ValueError("Manifest SHA-256 must have 64 lowercase hex digits.")
+        archive = fields["archive"]
+        if urlsplit(source).scheme == "github" and not urlsplit(archive).scheme:
+            fields["archive"] = source.rsplit("/", 1)[0] + "/" + archive
+        else:
+            fields["archive"] = urljoin(source, archive)
+        validate_url(fields["archive"])
+        fields["paths"] = tuple(paths)
+        if fields["id"] in BUNDLED and fields["paths"] != BUNDLED[fields["id"]][2]:
+            raise ValueError("The update changes the install paths required by this patch.")
+        return cls(**fields)
+
+    def json(self):
+        return {"schema": 1, **asdict(self)}
+
+
+def validate_url(url):
+    parsed = urlsplit(url)
+    if parsed.scheme not in ("https", "github") or not parsed.hostname or parsed.username or parsed.password:
+        raise ValueError("Use an HTTPS or github:// patch source URL.")
+    return parsed
+
+
+def github_location(url):
+    parsed = validate_url(url)
+    parts = [unquote(p) for p in parsed.path.split("/") if p]
+    if parsed.scheme == "github":
+        if not re.fullmatch(r"[A-Za-z0-9-]+", parsed.netloc) or len(parts) < 3:
+            raise ValueError("Use github://OWNER/REPOSITORY/REF/PATH.")
+        repo, ref, *path = parts
+        owner = parsed.netloc
+    elif parsed.hostname == "raw.githubusercontent.com" and len(parts) >= 4:
+        owner, repo, ref, *path = parts
+    elif parsed.hostname == "github.com" and len(parts) >= 6 and parts[2:4] == ["releases", "download"]:
+        owner, repo, _, _, tag, asset = parts[:6]
+        return f"{owner}/{repo}", tag, asset
+    else:
+        return None
+    if any(p in (".", "..") or "/" in p for p in [owner, repo, ref, *path]):
+        raise ValueError("Invalid GitHub patch source path.")
+    return f"{owner}/{repo}", ref, "/".join(path)
+
+
+def gh_api(endpoint, accept=None):
+    command = ["gh", "api", endpoint]
+    if accept:
+        command.extend(["-H", f"Accept: {accept}"])
+    try:
+        response = subprocess.run(command, capture_output=True, timeout=25, check=False)
+    except (FileNotFoundError, subprocess.TimeoutExpired) as error:
+        raise ValueError("Sign in to GitHub CLI with gh auth login to access this source.") from error
+    if response.returncode:
+        raise ValueError("GitHub did not allow access to this source. Check its URL and your GitHub CLI access.")
+    return response.stdout
+
+
+def fetch(url, limit):
+    parsed = validate_url(url)
+    private = github_location(url)
+    public_url = url
+    if parsed.scheme == "github":
+        repo, ref, path = private
+        public_url = f"https://raw.githubusercontent.com/{repo}/{quote(ref, safe='')}/{quote(path)}"
+    try:
+        with urlopen(public_url, timeout=12) as response:
+            if urlsplit(response.geturl()).scheme != "https":
+                raise ValueError("Patch source redirected outside HTTPS.")
+            data = response.read(limit + 1)
+    except URLError as err:
+        if not private or getattr(err, "code", None) not in (401, 403, 404):
+            raise ValueError(f"Could not download the patch source. {err}") from err
+        repo, ref, name = private
+        if parsed.hostname == "github.com":
+            release = json.loads(gh_api(f"repos/{repo}/releases/tags/{quote(ref, safe='')}"))
+            asset = next((a for a in release["assets"] if a["name"] == name), None)
+            if not asset or asset["size"] > limit:
+                raise ValueError("GitHub release asset is missing or too large.")
+            data = gh_api(f"repos/{repo}/releases/assets/{asset['id']}", "application/octet-stream")
+        else:
+            data = gh_api(f"repos/{repo}/contents/{quote(name)}?ref={quote(ref, safe='')}",
+                          "application/vnd.github.raw+json")
+    if len(data) > limit:
+        raise ValueError("Patch download is too large.")
+    return data
+
+
+def local_json(path, default=None):
+    try:
+        with path.open(encoding="utf-8") as stream:
+            return json.load(stream)
+    except FileNotFoundError:
+        return default
+
+
+def save_json(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, encoding="utf-8", delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            json.dump(value, stream, indent=2, ensure_ascii=False)
+            stream.write("\n")
+            stream.flush()
+            stream.close()
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def read_manifest(source):
+    return Manifest.parse(json.loads(fetch(source, 128 * 1024)), source)
+
+
+def source_file():
+    return config_path().with_name("patch-sources.json")
+
+
+def catalog():
+    patches = {
+        key: dict(name=v[0], description=v[1], paths=v[2],
+                  source=f"github://{REPOSITORY}/main/updates/{key}.json")
+        for key, v in BUNDLED.items()
+    }
+    for key, overrides in local_json(source_file(), {}).items():
+        patches[identifier(key)] = {**patches.get(key, {}), **overrides}
+    return patches
+
+
+def add_source(source, expected=None):
+    from filelock import FileLock
+
+    manifest = read_manifest(source)
+    if expected and manifest.id != expected:
+        raise ValueError(f"This source describes {manifest.id}, expected {expected}.")
+    path = source_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with FileLock(path.with_suffix(".lock"), timeout=5):
+        entries = local_json(path, {})
+        previous = entries.get(manifest.id)
+        if previous and tuple(previous["paths"]) != manifest.paths:
+            raise ValueError("Sources for an existing patch must use the same install paths.")
+        entries[manifest.id] = dict(source=source, name=manifest.name,
+                                    description=manifest.description, paths=manifest.paths)
+        save_json(path, entries)
+    return manifest
+
+
+def install_record(patch, game, user_data):
+    paths = catalog()[patch]["paths"]
+    # A profile patch follows its profile. A game patch follows its game installation.
+    context = [str({"game": game, "user_data": user_data}[path] or "") for path in paths]
+    digest = hashlib.sha256(json.dumps(context).encode()).hexdigest()[:20]
+    return config_path().parent / "installs" / patch / (digest + ".json")
+
+
+def installed_package(patch, game, user_data):
+    record = install_record(patch, game, user_data)
+    return local_json(record, {}).get("current")
+
+
+def package_path(metadata):
+    manifest = Manifest.parse(metadata, metadata["archive"])
+    folder = config_path().parent / "packages" / manifest.id / (manifest.version + "-" + manifest.sha256)
+    return folder, folder / relative_path(manifest.entry_point)
+
+
+def bundled_path(patch):
+    folder = PROJECT / "patches" / patch
+    return folder, folder / BUNDLED[patch][3]
+
+
+def cache_package(manifest):
+    metadata = manifest.json()
+    metadata["paths"] = list(manifest.paths)
+    destination, entry = package_path(metadata)
+    if entry.is_file():
+        return metadata
+    data = fetch(manifest.archive, MAX_PACKAGE)
+    if hashlib.sha256(data).hexdigest() != manifest.sha256:
+        raise ValueError("Patch package SHA-256 does not match its manifest.")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=destination.parent, prefix=".download-") as staging:
+        folder = Path(staging) / "patch"
+        folder.mkdir()
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            members = archive.infolist()
+            if sum(item.file_size for item in members) > MAX_PACKAGE * 2 or len(members) > 4096:
+                raise ValueError("Patch package expands to too many files or bytes.")
+            seen = set()
+            for item in members:
+                relative = relative_path(item.filename)
+                if relative in seen or stat.S_ISLNK(item.external_attr >> 16):
+                    raise ValueError("Patch package contains a duplicate path or symlink.")
+                seen.add(relative)
+                target = folder / relative
+                if item.is_dir():
+                    target.mkdir(parents=True, exist_ok=True)
+                else:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    with archive.open(item) as source, target.open("xb") as output:
+                        shutil.copyfileobj(source, output)
+        if not (folder / relative_path(manifest.entry_point)).is_file():
+            raise ValueError("Patch entry point is missing from the package.")
+        try:
+            folder.rename(destination)
+        except OSError:
+            if not entry.is_file():
+                raise
+    return metadata

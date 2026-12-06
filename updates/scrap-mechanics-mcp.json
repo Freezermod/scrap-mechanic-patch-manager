@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "id": "scrap-mechanics-mcp",
+  "name": "Scrap Mechanics MCP",
+  "description": "Edit the creation attached to a numbered in-game bridge.",
+  "version": "1.0.0",
+  "entry_point": "scrap_mechanics_mcp.py",
+  "paths": [
+    "user_data"
+  ],
+  "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/scrap-mechanics-mcp-v1.0.0/scrap-mechanics-mcp-1.0.0.zip",
+  "sha256": "60937641b3cf383e0865ec97130b999209e489c24377ded895492a9c17307465"
+}

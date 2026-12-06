@@ -1,0 +1,16 @@
+# Scrap Mechanic Patch Manager
+
+The Linux x86-64 AppImage bundles Patch Manager, its local MCP server, and three optional patches for Scrap Mechanic. Download the manager from [GitHub Releases](https://github.com/Freezermod/scrap-mechanic-patch-manager/releases). The manager and patch sources live in this repository, with one directory per patch.
+
+- [Patch Manager setup and updates](Patch-Manager/README.md)
+- [Noclip controls](Patch-Manager/README.md#noclip)
+- [Scrap Mechanics MCP setup](patches/scrap-mechanics-mcp/README.md)
+- [Slim Connect Tool](patches/slim-connect-tool/README.md)
+
+## Publishing a patch
+
+Build the native DLL for the patch if it uses one. Run `python Patch-Manager/build_patch_releases.py --patch noclip --version 1.0.1` from the repository root. Upload the generated ZIP to the matching tag, such as `noclip-v1.0.1`. Once the asset is available, copy the generated JSON to `updates/noclip.json` and commit that manifest. Each patch has its own manifest and the other patch links remain usable when one patch is released.
+
+A patch manifest uses schema 1, a lowercase patch ID, a three-part numeric version, a name, a description, an archive URL, a SHA-256 digest, a Python entry point inside the ZIP, and a list of required paths chosen from `game` and `user_data`. Third-party entry points receive `--game` and/or `--user-data` followed by `status`, `enable`, or `disable`. They print a JSON object with an `enabled` boolean and use a nonzero exit status on failure. Enabling must be safe to repeat and must preserve the files needed to disable the patch. The built-in patches retain their existing installer interfaces.
+
+Only add sources you trust to install software. The manifest digest verifies the downloaded bytes against the configured publisher. Public HTTPS sources work without a GitHub account. Private GitHub sources use `github://OWNER/REPOSITORY/REF/updates/PATCH-ID.json` and require repository access through GitHub CLI.

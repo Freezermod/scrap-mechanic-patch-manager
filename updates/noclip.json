@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "id": "noclip",
+  "name": "Noclip",
+  "description": "Fly through obstacles in a locally hosted or multiplayer world.",
+  "version": "1.0.0",
+  "entry_point": "noclip_patch.py",
+  "paths": [
+    "game"
+  ],
+  "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/noclip-v1.0.0/noclip-1.0.0.zip",
+  "sha256": "4191bb145707ce0e680dd8d3795781fd6c08feb0811a673aa631e116c137c730"
+}

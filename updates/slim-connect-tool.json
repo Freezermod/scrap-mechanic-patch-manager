@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "id": "slim-connect-tool",
+  "name": "Slim Connect Tool",
+  "description": "Thinner wires, gate symbols, and signal tracing.",
+  "version": "1.0.0",
+  "entry_point": "slim_connect_tool.py",
+  "paths": [
+    "game"
+  ],
+  "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/slim-connect-tool-v1.0.0/slim-connect-tool-1.0.0.zip",
+  "sha256": "79f2f7aa7bffce276c076681c7617e45cd12ee8469b52ad73bb2bc782e9ec611"
+}

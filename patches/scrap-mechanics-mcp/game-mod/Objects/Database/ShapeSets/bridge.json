@@ -1,0 +1,19 @@
+{
+  "partList": [
+    {
+      "uuid": "6638106e-14c2-4f8c-8366-cd4b10d08d4b",
+      "name": "mcp_bridge",
+      "renderable": "$GAME_DATA/Objects/Renderable/Interactive/obj_interactive_logicgate.rend",
+      "color": "2696BE",
+      "box": {"x": 1, "y": 1, "z": 1},
+      "rotationSet": "PropYZ",
+      "sticky": "-Y",
+      "physicsMaterial": "Mechanical",
+      "stackSize": 1,
+      "scripted": {
+        "filename": "$CONTENT_DATA/Scripts/MCPBridge.lua",
+        "classname": "MCPBridge"
+      }
+    }
+  ]
+}

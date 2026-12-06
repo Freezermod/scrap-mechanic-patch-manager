@@ -1,0 +1,267 @@
+"""Install, update, or remove Scrap Mechanic patches."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import zipfile
+
+from patch_manager_config import config_path
+from patch_sources import (
+    BUNDLED, BUNDLED_VERSION, add_source, bundled_path, cache_package, catalog, install_record,
+    installed_package, local_json, package_path, read_manifest, save_json, version_key,
+)
+
+
+SLIM = "slim-connect-tool"
+MCP = "scrap-mechanics-mcp"
+NOCLIP = "noclip"
+
+
+def selected_entry(patch, metadata):
+    if metadata:
+        return package_path(metadata)[1]
+    return bundled_path(patch)[1] if patch in BUNDLED else None
+
+
+def invoke(script, arguments):
+    if not script.is_file():
+        raise ValueError(f"Missing patch entry point: {script}")
+    result = subprocess.run([sys.executable, str(script), *arguments],
+                            capture_output=True, text=True, check=False)
+    if result.returncode:
+        raise ValueError(result.stderr.strip() or f"Patcher exited with code {result.returncode}")
+    response = json.loads(result.stdout)
+    if not isinstance(response, dict) or not isinstance(response.get("enabled"), bool):
+        raise ValueError("The installer must report a JSON object with an enabled boolean.")
+    return response
+
+
+def apply_patch(patch, metadata, action, game, user_data, key=None):
+    script = selected_entry(patch, metadata)
+    if script is None:
+        if action == "status":
+            return {"enabled": False}
+        raise ValueError("Download the patch with Update before enabling it.")
+
+    if patch == NOCLIP:
+        return invoke(script, ["--game", str(game), action, *([key] if key else [])])
+    if patch == SLIM:
+        command = {"enable": "install", "disable": "restore"}.get(action, action)
+        return invoke(script, ["--game", str(game), "--json", command])
+    if patch == MCP:
+        status = invoke(script, ["--user-data", str(user_data), action])
+        if game is not None:
+            runtime_action = {"enable": "enable_mcp", "disable": "disable_mcp"}.get(action, "status")
+            runtime = installed_package(NOCLIP, game, user_data)
+            try:
+                result = apply_patch(NOCLIP, runtime, runtime_action, game, user_data)
+            except (ValueError, OSError) as error:
+                status["native_settings_error"] = str(error)
+            else:
+                status["native_gate_settings"] = status["enabled"] and result.get("native_gate_settings", False)
+        return status
+
+    arguments = []
+    for name, path in (("game", game), ("user_data", user_data)):
+        if name in metadata["paths"]:
+            flag = "--" + name.replace("_", "-")
+            arguments.extend([flag, str(path)])
+    return invoke(script, [*arguments, action])
+
+
+def version_of(patch, metadata):
+    if metadata:
+        return metadata["version"]
+    if patch in (NOCLIP, SLIM):
+        package, _ = bundled_path(patch)
+        filename = "NoclipLuaProxy.dll" if patch == NOCLIP else "SlimConnectToolRuntime.dll"
+        if not (package / "runtime" / filename).is_file():
+            return None
+    return BUNDLED_VERSION if patch in BUNDLED else None
+
+
+def installed_version(patch, metadata, status, game, user_data):
+    if metadata or not status.get("enabled") or patch not in BUNDLED:
+        return version_of(patch, metadata)
+    package, _ = bundled_path(patch)
+    if patch == NOCLIP:
+        installed = game / "Release/lua51.dll"
+        expected = package / "runtime/NoclipLuaProxy.dll"
+        script = package / "runtime/Noclip.lua"
+        if script.read_bytes().rstrip(b"\r\n") not in (game / "Data/Scripts/game/BasePlayer.lua").read_bytes():
+            return None
+    elif patch == MCP:
+        installed = user_data / "Mods/6f28c93b-99e0-44d8-9b58-e36b768a08e2/Scripts/MCPBridge.lua"
+        expected = package / "game-mod/Scripts/MCPBridge.lua"
+    else:
+        installed = game / "Release/SlimConnectToolRuntime.dll"
+        expected = package / "runtime/SlimConnectToolRuntime.dll"
+    if not installed.is_file() or not expected.is_file():
+        return None
+    return BUNDLED_VERSION if installed.read_bytes() == expected.read_bytes() else None
+
+
+def apply_selected(patch, metadata, state, game, user_data):
+    if state == "native":
+        result = apply_patch(patch, metadata, "enable_mcp", game, user_data)
+        if not result.get("native_gate_settings"):
+            raise ValueError("The installer did not enable the shared runtime.")
+    elif state == "enabled":
+        result = apply_patch(patch, metadata, "enable", game, user_data)
+        if not result.get("enabled") or result.get("native_settings_error"):
+            raise ValueError(result.get("native_settings_error") or "The installer did not enable the patch.")
+
+
+def ensure_closed():
+    if sys.platform != "linux":
+        return
+    for process in Path("/proc").glob("[0-9]*/cmdline"):
+        try:
+            argv = process.read_bytes().split(b"\0")
+        except OSError:
+            continue
+        if argv and argv[0].replace(b"\\", b"/").rsplit(b"/", 1)[-1].lower() == b"scrapmechanic.exe":
+            raise ValueError("Close Scrap Mechanic before applying an update or rollback.")
+
+
+def change_package(patch, entry, action, record, state, game, user_data):
+    current = state.get("current")
+    previous_status = apply_patch(patch, current, "status", game, user_data)
+    current_version = installed_version(patch, current, previous_status, game, user_data)
+    if action == "update":
+        candidate = read_manifest(entry["source"])
+        if candidate.id != patch or candidate.paths != tuple(entry["paths"]):
+            raise ValueError("The source changed the patch ID or required install paths.")
+        if current_version and version_key(candidate.version) <= version_key(current_version):
+            if candidate.version == current_version and current and candidate.sha256 != current["sha256"]:
+                raise ValueError("The source changed an existing release. Publish a new patch version.")
+            return {**previous_status, "version": current_version, "can_rollback": state.get("has_previous", False)}
+        target = cache_package(candidate)
+    else:
+        if not state.get("has_previous"):
+            raise ValueError("There is no previous patch version to restore.")
+        target = state.get("previous")
+    enabled = previous_status.get("enabled")
+    native_only = patch == NOCLIP and previous_status.get("native_gate_settings")
+    check = apply_patch(patch, target, "status", game, user_data)
+    mode = "enabled" if enabled else "native" if native_only else None
+    if mode:
+        ensure_closed()
+        save_json(record, {**state, "pending": mode})
+        try:
+            apply_selected(patch, target, mode, game, user_data)
+        except (ValueError, OSError) as error:
+            try:
+                apply_selected(patch, current, mode, game, user_data)
+            except (ValueError, OSError) as restore_error:
+                raise ValueError(f"Update failed and recovery is pending. {error}. {restore_error}") from restore_error
+            save_json(record, state)
+            raise ValueError(f"Update failed and the previous patch was reapplied. {error}") from error
+    can_rollback = version_of(patch, current) is not None
+    save_json(record, dict(current=target, previous=current, has_previous=can_rollback))
+    status = apply_patch(patch, target, "status", game, user_data) if mode else check
+    return {**status, "version": version_of(patch, target), "can_rollback": can_rollback}
+
+
+def run_patch(patch, action, game, user_data, key=None):
+    from filelock import FileLock, Timeout
+
+    patch = MCP if patch == "blueprint-editor" else patch
+    entry = catalog().get(patch)
+    if entry is None:
+        raise ValueError(f"Unknown patch {patch}. Add its source first.")
+    provided = dict(game=game, user_data=user_data)
+    for path in entry["paths"]:
+        if provided[path] is None:
+            raise ValueError(f"Set the {'game installation' if path == 'game' else 'user data'} path.")
+    game = game.expanduser().resolve() if game else None
+    user_data = user_data.expanduser().resolve() if user_data else None
+    record = install_record(patch, game, user_data)
+
+    def run():
+        state = local_json(record, {})
+        current = state.get("current")
+        version = version_of(patch, current)
+        if state.get("pending"):
+            if action in ("status", "check"):
+                return {"error": "Update recovery pending. Run Update to recover the previous version.",
+                        "version": version, "can_rollback": state.get("has_previous", False)}
+            ensure_closed()
+            apply_selected(patch, current, state.pop("pending"), game, user_data)
+            save_json(record, state)
+        if action in ("update", "rollback"):
+            return change_package(patch, entry, action, record, state, game, user_data)
+        status = apply_patch(patch, current, "status" if action == "check" else action, game, user_data, key)
+        version = installed_version(patch, current, status, game, user_data)
+        status.update(version=version, can_rollback=state.get("has_previous", False))
+        if action == "check":
+            manifest = read_manifest(entry["source"])
+            if manifest.id != patch or manifest.paths != tuple(entry["paths"]):
+                raise ValueError("The source changed the patch ID or required install paths.")
+            status["available_version"] = manifest.version
+            status["update_available"] = version is None or version_key(manifest.version) > version_key(version)
+        return status
+
+    if action in ("status", "check"):
+        return run()
+    lock = config_path().with_name("patch-install.lock")
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with FileLock(lock, timeout=5):
+            return run()
+    except Timeout as error:
+        raise ValueError("Another Patch Manager is changing patches.") from error
+
+
+def launch_mcp(arguments):
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--user-data", type=Path)
+    args, _ = parser.parse_known_args(arguments)
+    installed = installed_package(MCP, None, args.user_data.expanduser().resolve()) if args.user_data else None
+    script = selected_entry(MCP, installed)
+    os.execv(sys.executable, [sys.executable, str(script), *arguments])
+
+
+def main():
+    if sys.argv[1:2] == ["mcp"]:
+        launch_mcp(sys.argv[2:])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--game", type=Path, help="Scrap Mechanic installation directory")
+    parser.add_argument("--user-data", type=Path, help="Scrap Mechanic User_<Steam ID> directory")
+    commands = parser.add_subparsers(dest="action", required=True)
+    for action in ("status", "check"):
+        commands.add_parser(action).add_argument("patch", nargs="?")
+    for action in ("enable", "disable", "update", "rollback"):
+        commands.add_parser(action).add_argument("patch")
+    bind = commands.add_parser("bind")
+    bind.add_argument("patch", choices=(NOCLIP,))
+    bind.add_argument("key", type=str.upper)
+    add = commands.add_parser("add-source")
+    add.add_argument("url")
+    add.add_argument("--patch")
+    args = parser.parse_args()
+    if args.action == "add-source":
+        try:
+            manifest = add_source(args.url, args.patch)
+        except (ValueError, OSError) as error:
+            print(json.dumps({"error": str(error)}))
+            return 1
+        print(json.dumps({"patch": manifest.id, "version": manifest.version}))
+        return 0
+    result = {}
+    failed = False
+    for patch in (args.patch,) if args.patch else catalog():
+        try:
+            result[patch] = run_patch(patch, args.action, args.game, args.user_data, getattr(args, "key", None))
+        except (ValueError, OSError, zipfile.BadZipFile) as error:
+            result[patch] = {"error": str(error)}
+            failed = True
+    print(json.dumps(result, indent=2))
+    return int(failed)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

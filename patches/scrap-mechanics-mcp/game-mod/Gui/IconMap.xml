@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MyGUI type="Resource" version="1.1">
+    <Resource type="ResourceImageSet" name="ItemIconsSet0">
+        <Group name="ItemIcons" texture="IconMap.png" size="96 96">
+            <Index name="Empty"><Frame point="0 0"/></Index>
+            <Index name="6638106e-14c2-4f8c-8366-cd4b10d08d4b"><Frame point="0 0"/></Index>
+        </Group>
+    </Resource>
+</MyGUI>
