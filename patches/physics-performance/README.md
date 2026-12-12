@@ -1,6 +1,6 @@
 # Physics Performance (experimental)
 
-This optional patch targets Scrap Mechanic 0.7.3.776 on x86-64. Version 0.6.0 uses the game's existing workers to search long lists of inactive objects faster. Results depend on the scene and CPU.
+This optional patch targets Scrap Mechanic 0.7.3.776 on x86-64. Version 0.7.0 speeds up collision searches between complex bodies and reduces memory writes during physics setup. Results depend on the scene and CPU.
 
 ## Installation
 
@@ -16,6 +16,14 @@ For a comparison, load the same busy scene with the patch disabled and enabled. 
 
 ## What changes
 
+### Compound collisions
+
+The game searches two trees of bounding boxes to decide which pairs of shapes need a closer check. Version 0.7.0 visits the next child pair directly and saves only the remaining pairs on the traversal stack. When the first node changes and the second stays the same, the search can reuse the second node's transformed bounds. The overlap comparison still runs for every pair. After a contact callback or stack allocation, the search reloads both nodes.
+
+The change preserves the original order of candidate pairs, including when only one node has children. It keeps the same collision geometry, material boundaries, contact margins and solver. Highly detailed creations with overlapping bounds have more opportunities for reuse.
+
+### Inactive objects
+
 Version 0.6.0 speeds up two searches. Before the game updates kinematic bodies, workers find the first eligible body in each range. The game thread takes the earliest match, checks it and continues in order. For collision bounds, the game thread processes the first 256 entries before trying a parallel search once. This handles early active objects before a long stretch of sleeping scenery. Forced bounds updates skip that search.
 
 Both searches require at least 32,768 remaining objects. The workers only read the object list. The game thread waits for them before calling the original game routines. Only the first match is used because a callback could change later bodies. No results survive the scan, so a change to scenery, a new creation or a waking object needs no cache invalidation. Scenes with many active entries near the start may see less benefit or extra scheduling overhead.
@@ -24,9 +32,11 @@ Both searches require at least 32,768 remaining objects. The workers only read t
 
 Bullet groups connected objects into simulation islands. The game visits every collision object twice to prepare and record those groups. A world with a few hundred moving bodies can have well over a hundred thousand entries in those scans.
 
-For lists of at least 32,768 objects, version 0.5.0 splits each scan into 32 ranges. The game's existing scheduler processes independent fields on distinct bodies. Once all workers finish, the game thread assigns dynamic body numbers and follows the original parent links in array order. Each range can record up to 63 dynamic indices. If there are more, the game thread rereads that range in order. A densely moving scene may benefit less. Smaller lists use a serial scan.
+For lists of at least 32,768 objects, version 0.5.0 splits each scan into 32 ranges. The game's existing scheduler processes independent fields on distinct bodies. Once all workers finish, the game thread assigns dynamic body numbers and follows the original parent links in array order. Each range can record up to 63 dynamic indices. Smaller lists use a serial scan.
 
-To run these passes and the searches below serially, use the Steam launch option `SM_PHYSICS_SERIAL_ISLANDS=1 %command%`. The separate kinematic scan checks the kinematic flag first, so most objects can skip the type lookup. All three conditions and the callback order are preserved.
+Version 0.7.0 uses the saved indices even when a range contains more than 63 dynamic bodies. The game thread resumes scanning just after the last saved index. It also checks the bits of each body's hit fraction before resetting it. When the field already contains exactly 1.0 the game can skip that write. Every other bit pattern still gets reset, including nonfinite values. Both scans still visit every object on each step.
+
+To run these passes and the inactive object searches serially, use the Steam launch option `SM_PHYSICS_SERIAL_ISLANDS=1 %command%`. The separate kinematic scan checks the kinematic flag first, so most objects can skip the type lookup. All three conditions and the callback order are preserved.
 
 The implementation follows the structure of Bullet's [island manager](https://github.com/bulletphysics/bullet3/blob/d3afe76132fc76b0f9b2359cbaef47a3766e7fbb/src/BulletCollision/CollisionDispatch/btSimulationIslandManager.cpp#L66-L121) and uses the game's version of [Bullet's parallel loop interface](https://github.com/bulletphysics/bullet3/blob/d3afe76132fc76b0f9b2359cbaef47a3766e7fbb/src/LinearMath/btThreads.h). The game keeps its own Bullet build and solver.
 
@@ -51,9 +61,23 @@ The patch retains the packed SSE2 math and other optimizations from earlier rele
 - Ask the CPU to fetch upcoming bodies in three scans that check activation and group connected bodies into simulation islands. The lookahead stops at the array boundary. Group numbers still follow the original body order.
 - Keep the maximum squared solver error in a register across constraints. On the game's existing AVX/FMA path, overlap division with velocity updates and use separate masks for lower and upper limits. The original dot products, fused multiply-add boundaries, iteration counts and constraint order are preserved.
 
-The patch leaves Smart mode, simulation timing, contact thresholds and sleeping rules unchanged. Rendering, scripting and networking can still limit performance. For comparison with the previous release, use **Rollback** in Patch Manager if you upgraded from 0.5.0.
+The patch leaves Smart mode, simulation timing, contact thresholds and sleeping rules unchanged. Rendering, scripting and networking can still limit performance. For comparison with the previous release, use **Roll back** in Patch Manager if you upgraded from 0.6.0.
 
 ## Verification
+
+### Version 0.7.0
+
+Three short runs per configuration used fresh copies of the same offline Creative train scene under Proton CachyOS at 1280×720 on a Ryzen 7 5800XT with Renderer Performance 0.2.0 enabled. Each run covered 960 simulation ticks after 240 warmup ticks. All nine runs measured 40 simulation ticks per second. Compare within this series because the starting save changed.
+
+| Physics Performance | Estimated FPS per run | Mean FPS |
+|---|---|---:|
+| 0.6.0 | 53.33, 53.08, 53.38 | 53.26 |
+| Collision changes alone | 54.67, 55.08, 54.29 | 54.68 |
+| 0.7.0 | 56.17, 55.71, 55.46 | 55.78 |
+
+An offline replay of 1,477 tree walks from two simulation steps produced the same 11,899 ordered candidate pairs with the original game code, 0.6.0 and 0.7.0. These are potential contacts. The game still decides which shapes actually collide. The native tests also cover a 300-level tree that grows the stack twice and a callback that moves the shared leaf away. In 32 large test cases, including overflow at the last entry in a range, the body data and island links matched the game byte for byte.
+
+Separate motion runs sampled 324 dynamic bodies at eight checkpoints over 30 seconds. Across three 0.6.0 runs and two 0.7.0 runs the median position difference in each comparison was below 0.001 game units. The largest difference was 0.252 between baseline runs, 0.206 between the two 0.7.0 runs and 0.493 across versions. One assembly moved less along the track in both 0.7.0 runs. Fast rotations varied too. The sample is too small to determine how much of this drift is caused by the patch. Test precision builds on a save copy.
 
 ### Version 0.6.0
 
@@ -114,7 +138,7 @@ At a fixed 20 FPS cap, the two isolated blocks matched in all 300 recorded sampl
 
 ### Multiplayer
 
-Version 0.6.0 keeps the network protocol, authority, tick rate and solver from 0.5.0. The offline comparisons ran with Networking Fix and Multiplayer Sync installed. They cannot establish live host and guest synchronization. For a multiplayer comparison, use matching versions, physics settings and world mods. Watch the guest for corrections after collisions, after reconnecting and when a creation goes to sleep. A rollback changes the installed code. It cannot undo world changes saved during a test. Use a copy of the save for comparisons.
+Version 0.7.0 keeps the network protocol, authority, tick rate and solver from 0.6.0. The offline comparisons ran with Networking Fix and Multiplayer Sync installed. They cannot establish live host and guest synchronization. For a multiplayer comparison, use matching versions, physics settings and world mods. Watch the guest for corrections after collisions, after reconnecting and when a creation goes to sleep. A rollback changes the installed code. It cannot undo world changes saved during a test. Use a copy of the save for comparisons.
 
 ### Earlier results
 
@@ -154,5 +178,5 @@ Use Linux x86-64 with GCC, MinGW-w64, Python and filelock. Set `GAME` to your ga
 bash patches/physics-performance/runtime/build.sh
 python patches/physics-performance/tests/compare.py "$GAME/Release/ScrapMechanic.exe"
 python patches/physics-performance/tests/installer.py "$GAME"
-python Patch-Manager/build_patch_releases.py --patch physics-performance --version 0.6.0
+python Patch-Manager/build_patch_releases.py --patch physics-performance --version 0.7.0
 ```
