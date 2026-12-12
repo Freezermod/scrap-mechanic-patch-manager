@@ -13,6 +13,7 @@ PAYLOADS = {
     "scrap-mechanics-mcp": ("scrap_mechanics_mcp.py", "game-mod"),
     "noclip": ("noclip_patch.py", "runtime/NoclipLuaProxy.dll", "runtime/Noclip.lua",
                "runtime/ScrapNoclipSettings.layout"),
+    "networking-fix": ("networking_fix.py",),
 }
 
 

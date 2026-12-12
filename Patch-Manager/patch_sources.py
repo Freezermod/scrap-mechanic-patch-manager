@@ -26,6 +26,8 @@ BUNDLED = {
                             ("user_data",), "scrap_mechanics_mcp.py"),
     "noclip": ("Noclip", "Fly through obstacles in a locally hosted or multiplayer world.", ("game",),
                "noclip_patch.py"),
+    "networking-fix": ("Networking Fix", "Reduce packet stalls when joining a multiplayer host. Uses Scrap-Mods Networking Fix 1.0.3.",
+                       ("game",), "networking_fix.py"),
 }
 BUNDLED_VERSION = "1.0.0"
 MAX_PACKAGE = 64 * 1024 * 1024

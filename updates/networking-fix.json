@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "id": "networking-fix",
+  "name": "Networking Fix",
+  "description": "Reduce packet stalls when joining a multiplayer host. Uses Scrap-Mods Networking Fix 1.0.3.",
+  "version": "1.0.0",
+  "entry_point": "networking_fix.py",
+  "paths": [
+    "game"
+  ],
+  "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/networking-fix-v1.0.0/networking-fix-1.0.0.zip",
+  "sha256": "31cbe4d09c9bfc81df323fe351116c2c39ce84d7667fd469d01d95f8e1e6bfde"
+}

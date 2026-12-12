@@ -65,8 +65,9 @@ def apply_patch(patch, metadata, action, game, user_data, key=None):
         return status
 
     arguments = []
+    paths = metadata["paths"] if metadata else BUNDLED[patch][2]
     for name, path in (("game", game), ("user_data", user_data)):
-        if name in metadata["paths"]:
+        if name in paths:
             flag = "--" + name.replace("_", "-")
             arguments.extend([flag, str(path)])
     return invoke(script, [*arguments, action])
@@ -84,7 +85,7 @@ def version_of(patch, metadata):
 
 
 def installed_version(patch, metadata, status, game, user_data):
-    if metadata or not status.get("enabled") or patch not in BUNDLED:
+    if metadata or not status.get("enabled") or patch not in (NOCLIP, SLIM, MCP):
         return version_of(patch, metadata)
     package, _ = bundled_path(patch)
     if patch == NOCLIP:

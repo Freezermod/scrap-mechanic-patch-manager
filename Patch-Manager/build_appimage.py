@@ -1,4 +1,4 @@
-"""Package the Linux x86-64 patch manager and its three patch payloads."""
+"""Package the Linux x86-64 patch manager and its patch payloads."""
 
 import argparse
 import os
