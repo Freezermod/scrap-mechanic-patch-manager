@@ -195,7 +195,7 @@ end
 
 local function beginRotation(h)
     h.direction = sm.localPlayer.getDirection()
-    h.yaw, h.pitch, h.snapped = 0, 0, nil
+    h.yaw, h.pitch, h.gridRight, h.gridUp = 0, 0, nil, nil
 end
 
 local function snapAngle(a)
@@ -203,17 +203,29 @@ local function snapAngle(a)
     return math.floor(a / step + 0.5) * step
 end
 
--- Choose a nearby 45 degree grid orientation only on entry. Rounding
--- directly to 90 degrees on every drag would discard the last half-step.
-local function nearestSnap(q, right)
-    local best, score = nil, -1
-    for yaw = 0, 3 do
-        for pitch = 0, 1 do
-            local turn = axis(yaw * math.pi/4, UP) * axis(pitch * math.pi/4, right)
-            local r = turn * sm.quat.round90(conjugate(turn) * q)
-            local dot = math.abs(q.x*r.x + q.y*r.y + q.z*r.z + q.w*r.w)
-            if dot > score then best, score = r, dot end
-        end
+-- The same world grid applies from every viewpoint. Include half steps
+-- on either side of a turn, so yaw then pitch and pitch then yaw both
+-- preserve their 45-degree corners. round90 supplies all quarter turns.
+local FORWARD = vec(0,1,0)
+local gridTurns = {}
+for _, a in ipairs({UP, RIGHT, FORWARD}) do
+    local turn = axis(math.pi/4, a)
+    gridTurns[#gridTurns+1] = turn
+    for _, b in ipairs({UP, RIGHT, FORWARD}) do
+        if a ~= b then gridTurns[#gridTurns+1] = turn * axis(math.pi/4, b) end
+    end
+end
+
+local function nearestSnap(q)
+    local function alignment(r)
+        return math.abs(q.x*r.x + q.y*r.y + q.z*r.z + q.w*r.w)
+    end
+    local best = sm.quat.round90(q)
+    local score = alignment(best)
+    for _, turn in ipairs(gridTurns) do
+        local r = turn * sm.quat.round90(conjugate(turn) * q)
+        local dot = alignment(r)
+        if dot > score then best, score = r, dot end
     end
     return best
 end
@@ -223,13 +235,20 @@ local function updateRotation(h)
     local right, up = sm.camera.getRight(), sm.camera.getUp()
     local yaw, pitch = -dx, -dy
     if h.shift then
-        -- Snap the initial pose once. Keep just the unused mouse travel,
-        -- so crossing a step rotates the current pose on a screen axis.
-        if not h.snapped then
-            local grid = math.abs(right.x) > math.abs(right.y) and RIGHT or vec(0,1,0)
-            h.rotation = nearestSnap(h.rotation, grid)
-            h.snapped = true
+        -- Use the closest signed world axes to screen right and up.
+        -- At steep camera angles the second axis can also be horizontal.
+        -- Lock the pair until Shift is released.
+        if not h.gridRight then
+            local xFirst = math.abs(right.x) >= math.abs(right.y)
+            local horizontal = xFirst and FORWARD or RIGHT
+            h.gridRight = xFirst and RIGHT * (right.x >= 0 and 1 or -1)
+                or FORWARD * (right.y >= 0 and 1 or -1)
+            local side = horizontal:dot(up)
+            h.gridUp = math.abs(up.z) >= math.abs(side) and UP * (up.z >= 0 and 1 or -1)
+                or horizontal * (side >= 0 and 1 or -1)
+            h.rotation = nearestSnap(h.rotation)
         end
+        right, up = h.gridRight, h.gridUp
         h.yaw, h.pitch = h.yaw + yaw, h.pitch + pitch
         yaw, pitch = snapAngle(h.yaw), snapAngle(h.pitch)
         h.yaw, h.pitch = h.yaw - yaw, h.pitch - pitch
@@ -238,6 +257,7 @@ local function updateRotation(h)
     -- Compose in input order. Replaying total yaw after each pitch
     -- would turn the pitch axis with the object.
     local q = axis(pitch, right) * axis(yaw, up) * h.rotation
+    if h.shift then q = nearestSnap(q) end
     local norm = math.sqrt(q.x*q.x + q.y*q.y + q.z*q.z + q.w*q.w)
     h.rotation = sm.quat.new(q.x/norm,q.y/norm,q.z/norm,q.w/norm)
 end
@@ -414,7 +434,11 @@ local function steer(h, pos, rotation, gravity, pins, grabbed)
         delta = delta + (part.trim or ZERO)
         angle = angle + (part.twist or ZERO)
     end
-    local speed = math.min((h.pinned or h.assist) and 55 or 136, 34 + h.distance * 2)
+    -- The same angular sweep covers more metres at long range. Keep the
+    -- close grip and constrained joints unchanged, then raise the speed ceiling.
+    local far = (h.pinned or h.link) and 0 or clamp((h.distance - 12) / 48, 0, 1)
+    local ceiling = (h.pinned or h.assist) and (55 + 40 * far) or (136 + 54 * far)
+    local speed = math.min(ceiling, 34 + h.distance * (2 + far))
     -- An impulse takes one simulation step to show up. At low frame
     -- rates several callbacks can also see the exact same body sample.
     -- Advance the prediction instead of stacking identical impulses.
@@ -428,12 +452,13 @@ local function steer(h, pos, rotation, gravity, pins, grabbed)
     end
     local predictedV = v + (part.pendingV or ZERO)
     local predictedW = w + (part.pendingW or ZERO)
-    -- Lead a steady sweep by at most one tick. Require two moves in
-    -- the same direction so a snap or a stop gets no extra kick.
+    -- At distance compensate for most of another tick during a
+    -- steady pan. Cut the lead immediately on a stop or reversal.
     if not h.pinned and not h.link then
         local travel = pos - (part.lastTarget or pos)
         if part.travel and travel:dot(part.travel) > 0 then
-            delta = delta + limited(travel, math.min(part.travel:length(), speed * STEP))
+            local lead = limited(travel, math.min(part.travel:length(), speed * STEP))
+            delta = delta + lead * (1 + 0.8 * far)
         end
         part.lastTarget, part.travel = pos, travel
     end

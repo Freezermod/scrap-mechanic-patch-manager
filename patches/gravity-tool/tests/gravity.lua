@@ -201,7 +201,26 @@ sm.localPlayer={
 }
 sm.gui={setInteractionText=noop}
 sm.tool.interactState={start=1,hold=2}
-sm.quat.round90=function() return identity end
+-- Stand in for the game's nearest axis-aligned orientation.
+local square={}
+for i=0,3 do
+    for j=0,3 do
+        for k=0,3 do
+            square[#square+1]=sm.quat.angleAxis(i*math.pi/2,vec(0,0,1))*
+                sm.quat.angleAxis(j*math.pi/2,vec(1,0,0))*sm.quat.angleAxis(k*math.pi/2,vec(0,1,0))
+        end
+    end
+end
+local function alignment(q,r)
+    return math.abs(q.x*r.x+q.y*r.y+q.z*r.z+q.w*r.w)
+end
+function sm.quat.round90(q)
+    local best=identity
+    for _,r in ipairs(square) do
+        if alignment(q,r)>alignment(q,best) then best=r end
+    end
+    return best
+end
 t.tool.setInteractionTextSuppressed=noop
 local sent=0
 t.network.sendToServer=function() sent=sent+1 end
@@ -213,12 +232,76 @@ for _,snap in ipairs({false,true}) do
     tick=tick+1
     dx,dy=0,-step
     t:client_onEquippedUpdate(2,0)
-    local expected=sm.quat.angleAxis(step,right)*sm.quat.angleAxis(step,up)
-    assert(math.abs(t.hold.rotation.x-expected.x)<1e-6 and math.abs(t.hold.rotation.y-expected.y)<1e-6
-        and math.abs(t.hold.rotation.z-expected.z)<1e-6 and math.abs(t.hold.rotation.w-expected.w)<1e-6)
+    local expected=sm.quat.angleAxis(step,snap and vec(1,0,0) or right)*
+        sm.quat.angleAxis(step,snap and vec(0,0,1) or up)
+    assert(alignment(t.hold.rotation,expected)>0.999999)
 end
 assert(sent==4)
-print("Camera-relative yaw then pitch, Shift snapping and per-tick aim passed")
+-- A tilted view pointing across the other horizontal axis should pick
+-- negative world Y for pitch. A full turn must return to the grid.
+right,up=vec(0.1,-math.sqrt(0.99),0),vec(0.4,0.1,math.sqrt(0.83))
+t.hold={rotation=sm.quat.angleAxis(0.1,up),nextUpdate=0}
+for i=1,8 do
+    t:client_onEquippedUpdate(2,0)
+    local expected=sm.quat.angleAxis(i*math.pi/4,vec(0,-1,0))
+    assert(alignment(t.hold.rotation,expected)>0.999999)
+end
+-- Enter Shift after a 40-degree free turn. Looking from opposite sides
+-- reverses the world pitch sign, while mouse-up still pitches up on screen.
+local z=vec(0,0,1)
+for _,heading in ipairs({0.32,math.pi+0.32,math.pi/2+0.32,-math.pi/2+0.32}) do
+    local camera=sm.quat.angleAxis(heading,z)*sm.quat.angleAxis(0.45,vec(1,0,0))
+    right,up=camera*vec(1,0,0),camera*z
+    local worldRight=math.abs(right.x)>math.abs(right.y)
+        and vec(right.x>0 and 1 or -1,0,0) or vec(0,right.y>0 and 1 or -1,0)
+    t.hold={rotation=sm.quat.angleAxis(math.rad(40),z),nextUpdate=0}
+    dx,dy=0,-math.pi/4
+    t:client_onEquippedUpdate(2,0)
+    local expected=sm.quat.angleAxis(math.pi/4,worldRight)*sm.quat.angleAxis(math.pi/4,z)
+    assert(alignment(t.hold.rotation,expected)>0.999999)
+end
+-- Looking down, screen up points mostly along world Y. On releasing
+-- Shift, the next increment should use the exact camera axis again.
+right,up=vec(1,0,0),vec(0,0.96,0.28)
+t.hold={rotation=identity,nextUpdate=0}
+dx,dy=-math.pi/4,0
+t:client_onEquippedUpdate(2,0)
+local overhead=sm.quat.angleAxis(math.pi/4,vec(0,1,0))
+assert(alignment(t.hold.rotation,overhead)>0.999999)
+shift,dx=false,-0.1
+t:client_onEquippedUpdate(2,0)
+assert(alignment(t.hold.rotation,sm.quat.angleAxis(0.1,up)*overhead)>0.999999)
+print("Free rotation, world snapping from four sides and above, Shift release and per-tick aim passed")
+
+-- Simulate the one-tick delay between a server impulse and world feedback.
+local function sweep(distance,speed)
+    local block=body(20,0)
+    local origin=vec(distance,0,0)
+    local pos,velocity,queued=origin,vec(0,0,0),vec(0,0,0)
+    block.getCenterOfMassPosition=function() return pos end
+    local dt,lag=1/40,nil
+    hit=block
+    t:server_onCreate()
+    t:sv_action(grab,owner)
+    for i=1,60 do
+        t.grab.position=origin+vec(0,speed*dt*math.min(i,40),0)
+        t.grab.tick=tick
+        t:server_onFixedUpdate(dt)
+        velocity=velocity+queued
+        pos=pos+velocity*dt
+        block.getVelocity=function() return velocity end
+        queued=block.impulse/block:getMass()-vec(0,0,10*dt)
+        tick=tick+1
+        if i==39 then lag=(t.grab.position-pos).y/speed end
+    end
+    assert((pos-t.grab.position):length()<0.01, "did not settle after a fast pan")
+    return lag
+end
+local near=sweep(8,5)
+local far=sweep(100,68)
+assert(math.abs(near-0.025)<0.001 and far>=0 and far<near*0.5)
+assert(sweep(100,157)<0.01)
+print("Close tracking, distant sweeps and stopping passed")
 
 -- Test a heavy chassis. Its bogies should help carry the load, while
 -- independently pinned, actively grabbed or detached bodies are excluded.

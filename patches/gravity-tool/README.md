@@ -2,7 +2,7 @@
 
 Grab a movable part of a creation or carry another player in Scrap Mechanic Creative. All blocks welded together into one rigid body move as a unit. You can freeze one side of a bearing, then grab the other side and swing it around the joint.
 
-The tool holds the point you clicked. Tracking speeds up with distance, and a short spring response gives the object weight. A curved beam follows the grabbed point as it catches up with your aim. The beam uses the game's Hologram shader.
+The tool holds the point you clicked. Tracking speeds up gradually beyond 12 metres, and a short spring response gives the object weight. A curved beam follows the grabbed point as it catches up with your aim. The beam uses the game's Hologram shader.
 
 ![Original three-jaw Gravity Tool with a cyan field lens](art/preview.png)
 
@@ -26,7 +26,7 @@ Install the same version on each PC for multiplayer. The native input helper tar
 | Hold left click | Grab the point under the crosshair. Release to drop. |
 | Scroll up or down | Push away or pull closer by 0.5 m up close or about 10% per step beyond 5 m. Alt + scroll keeps camera zoom. |
 | Hold E and move the mouse | Rotate around the grabbed point using the camera's up and right axes. Release E to resume looking around. |
-| Hold Shift with E | Snap rotation to 45° steps. |
+| Hold Shift with E | Snap to the world grid in 45° steps. The camera picks which way each mouse movement turns the body. |
 | Right click | Freeze at the current pose and disconnect the beam, even if left click is still down. |
 | Grab a frozen body again | Unfreeze only that body. Release left click to drop it. |
 
