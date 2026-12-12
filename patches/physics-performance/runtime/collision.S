@@ -10,16 +10,16 @@
 tree_code:
     jmp .Lsetup
     .org tree_code+10, 0x90
+/* The original loop jumps here after any callback or stack growth.
+ * Reload both nodes. No transformed bounds survive a call. */
 .Lpop:
-    mov r9d, ebx
-    mov [rsp+0x40], ebx
     dec ebx
     movsxd rsi, ebx
     shl rsi, 4
-    mov [rsp+0x70], rsi
     mov r12, [rsi+r14]
     mov r15, [rsi+r14+8]
 
+.Ltransform:
     movups xmm0, [r15]
     movups xmm1, [r15+16]
     andps xmm0, xmm15
@@ -58,12 +58,81 @@ tree_code:
     addps xmm3, xmm13
     movaps [rbp-0x80], xmm4
     movaps [rbp-0x70], xmm3
+/* R12 is the first node, R15 the second. Keep the second node's
+ * bounds intact in XMM4 and XMM3 while only the first node changes. */
+.Lcompare:
     movups xmm1, [r12+16]
     cmpltps xmm1, xmm4
-    cmpltps xmm3, [r12]
-    orps xmm1, xmm3
+    movaps xmm2, xmm3
+    cmpltps xmm2, [r12]
+    orps xmm1, xmm2
     movmskps eax, xmm1
     test eax, 7
+    jnz .Lmiss
+    /* The same four free slots must be available as in the game.
+     * EBX counts pending pairs and RSI is their byte length. */
+    cmp ebx, r13d
+    jg .Lgrow
+    mov rax, [r12+0x30]
+    mov rcx, [r15+0x30]
+    test rax, rax
+    jz .Lleft_leaf
+    /* In a four-way split, queue (0,0), (1,0), (0,1) and visit
+     * (1,1) directly. One-sided splits likewise visit child 1 first. */
+    mov r11, [r12+0x28]
+    mov [r14+rsi], r11
+    test rcx, rcx
+    jz .Lright_leaf
+    mov r11, [r15+0x28]
+    mov [r14+rsi+8], r11
+    mov [r14+rsi+16], rax
+    mov [r14+rsi+24], r11
+    mov r11, [r12+0x28]
+    mov [r14+rsi+32], r11
+    mov [r14+rsi+40], rcx
+    add ebx, 3
+    add rsi, 48
+    mov r12, rax
+    mov r15, rcx
+    jmp .Ltransform
+.Lleft_leaf:
+    test rcx, rcx
+    jz .Lresume
+    mov r11, [r15+0x28]
+    mov [r14+rsi], r12
+    mov [r14+rsi+8], r11
+    inc ebx
+    add rsi, 16
+    mov r15, rcx
+    jmp .Ltransform
+.Lright_leaf:
+    mov [r14+rsi+8], r15
+    inc ebx
+    add rsi, 16
+    mov r12, rax
+    jmp .Lcompare
+/* A rejected pair made no callback. If its pending sibling shares
+ * R15 the exact same box can be tested against a different R12. */
+.Lmiss:
+    test ebx, ebx
+    jz .Lfinal
+    dec ebx
+    sub rsi, 16
+    mov r12, [rsi+r14]
+    cmp r15, [rsi+r14+8]
+    je .Lcompare
+    mov r15, [rsi+r14+8]
+    jmp .Ltransform
+.Lfinal:
+    test eax, 7
+    jmp .Lresume
+/* Reconstruct the spills consumed by the game's allocation path.
+ * Set ZF to resume at the original overlap and capacity branches. */
+.Lgrow:
+    lea r9d, [rbx+1]
+    mov [rsp+0x40], r9d
+    mov [rsp+0x70], rsi
+    xor eax, eax
     jmp .Lresume
 
 .Lsetup:
@@ -378,9 +447,8 @@ scatter_address:
     jmp rax
 scatter_end:
 
-/* A pair that passed the bounds check expands to four or two child
- * pairs, or one leaf callback. Write the traversal stack directly in
- * its original order. Keep the capacity guard and callback unchanged. */
+/* After stack growth, use the normal push/pop path with the new
+ * buffer. Leaf pairs arrive here too, for the original callback. */
 .global expand_code, expand_end
 expand_code:
     mov rax, [r12+0x30]

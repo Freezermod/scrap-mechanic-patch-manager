@@ -38,9 +38,16 @@
     mov [rsp+0x80], rbx
 .if !\original
     mov r14, rsp
+    /* Only two boxes exist in this fixture. Route an overlap to
+     * the capacity check before the walk can read child pointers. */
+    mov [rsp+0x88], r13
+    mov r13d, -1
     mov ebx, 1
 .endif
     overlap \original
+.if !\original
+    mov r13, [rsp+0x88]
+.endif
     mov rbx, [rsp+0x80]
     setne al
     movzx eax, al
@@ -96,8 +103,8 @@ abs_mask: .long 0x7fffffff
 .section .note.GNU-stack,"",@progbits
 
 /* Original depth-first tree walk. Supply two roots, relative transform
- * and a result cursor. Replace the leaf callback with a recorder. Trees
- * are six levels deep, so the 128-entry stack cannot require growth. */
+ * and a result cursor. Replace the leaf callback with a recorder. Route
+ * allocation calls to the test harness for trees deeper than the local stack. */
 .text
 .macro tree name, original
 .p2align 6
@@ -124,9 +131,11 @@ abs_mask: .long 0x7fffffff
     .incbin "tree.bin", 0xde, 0x104-0xde
 .endif
     overlap \original
-    .incbin "tree.bin", 0x37f, 0x38e-0x37f
-    ud2
-    .fill 0x465-0x38e-2, 1, 0xcc
+    .incbin "tree.bin", 0x37f, 0x3b7-0x37f
+    call allocate_pairs
+    .incbin "tree.bin", 0x3bc, 0x3fe-0x3bc
+    call free_pairs
+    .incbin "tree.bin", 0x403, 0x465-0x403
 .if \original
     .incbin "tree.bin", 0x465, 0x56c-0x465
 .else
@@ -140,7 +149,11 @@ abs_mask: .long 0x7fffffff
     .if (. - .Lstart\@) != 0x59d-0x7f
     .error "Tree loop branch offsets changed"
     .endif
-    add rsp, 0xa48
+    test r8b, r8b
+    jz 1f
+    mov rcx, r14
+    call free_pairs
+1:  add rsp, 0xa48
     pop r15
     pop r14
     pop r13
@@ -154,6 +167,12 @@ abs_mask: .long 0x7fffffff
     mov [rax], rdx
     mov [rax+8], r8
     add qword ptr [rcx], 16
+    cmp byte ptr [rip+move_leaf], 0
+    je 1f
+    mov dword ptr [r8], 0x41800000
+    mov dword ptr [r8+16], 0x41900000
+1:  pxor xmm3, xmm3
+    pxor xmm4, xmm4
     ret
 tree old_tree, 1
 tree new_tree, 0

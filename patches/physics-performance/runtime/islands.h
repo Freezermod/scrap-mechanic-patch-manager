@@ -43,7 +43,11 @@ static inline void reset_body(unsigned char *body, int scatter, int dynamic)
 {
     if (!scatter) {
         set_field(body, COMPANION, -1);
-        set_field(body, FRACTION, 0x3f800000);
+        // The hit fraction often already holds 1.0 on sleeping scenery.
+        // Compare its bits so a different value always gets reset.
+        int fraction;
+        memcpy(&fraction, body + FRACTION, sizeof fraction);
+        if (fraction != 0x3f800000) set_field(body, FRACTION, 0x3f800000);
     } else if (!dynamic) {
         set_field(body, TAG, -1);
         set_field(body, COMPANION, -2);
@@ -107,14 +111,18 @@ static __attribute__((noinline)) int parallel_islands(unsigned char **items, int
     IslandJob job = {scatter ? &finish : &prepare, items, count, output};
     parallel_for(0, CHUNKS, 1, &job);
 
-    // Commit in array order regardless of worker order. Dense chunks use
-    // a second scan instead of allocating an unbounded list or dropping IDs.
+    // Commit in array order regardless of worker order. If the buffer
+    // filled, resume after its last saved index and read only the suffix.
     int next = 0;
     for (int k = 0; k < CHUNKS; ++k) {
         const DynamicList *list = output + k;
         if (list->count > SAVED) {
             int stop = boundary(&job, k + 1);
-            for (int i = boundary(&job, k); i < stop; ++i) {
+            for (int p = 0; p < SAVED; ++p) {
+                int i = list->indices[p];
+                assign_dynamic(items[i], links, next++, i);
+            }
+            for (int i = list->indices[SAVED - 1] + 1; i < stop; ++i) {
                 if (stop - i > 48) __builtin_prefetch(items[i + 48] + FLAGS);
                 if (!(items[i][FLAGS] & 3)) assign_dynamic(items[i], links, next++, i);
             }

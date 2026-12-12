@@ -41,7 +41,7 @@ static void check_parallel(void)
         Body **old = malloc(n * sizeof *old), **new = malloc(n * sizeof *new);
         Link *x = malloc(n * sizeof *x), *y = malloc(n * sizeof *y);
         if (!a || !b || !old || !new || !x || !y) exit(1);
-        for (int mode = 0; mode <= 6; ++mode) {
+        for (int mode = 0; mode <= 7; ++mode) {
             int dynamic = 0;
             memset(a, 0x57, bytes);
             for (int i = 0; i < n; ++i) {
@@ -51,11 +51,19 @@ static void check_parallel(void)
                 sample();
                 int chunk = (int)(((int64_t)(i+1)*CHUNKS - 1) / n);
                 int local = i - chunk * n / CHUNKS;
+                int last = (chunk + 1) * n / CHUNKS - 1;
+                // Spread the saved indices out. Put the first overflow
+                // at the very end of each range to test the resume point.
                 int moving = mode == 0 ? 0 : mode == 1 ? 1 :
                     mode == 2 ? local < SAVED : mode == 3 ? local <= SAVED :
+                    mode == 7 ? (local % 11 == 0 && local / 11 < SAVED) || i == last :
                     mode == 4 ? i % 541 == 0 : (seed & 7) < 3;
                 dynamic += moving;
                 old[i]->words[FLAGS / 4] = moving ? 4 : (1 + seed % 3);
+                static const unsigned fractions[] = {
+                    0x3f800000, 0x3f800001, 0x3f7fffff, 0x7fc00001, 0x80000000
+                };
+                old[i]->words[FRACTION / 4] = fractions[i % 5];
                 x[i] = (Link){seed % (i + 1), -3};
             }
             memcpy(b, a, bytes);
@@ -79,5 +87,5 @@ static void check_parallel(void)
         free(a); free(b); free(old); free(new); free(x); free(y);
     }
     parallel_for = NULL;
-    puts("Parallel and serial island scans matched across 28 large worlds.");
+    puts("Parallel and serial island scans matched across 32 large worlds.");
 }

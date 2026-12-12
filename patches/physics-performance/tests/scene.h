@@ -70,6 +70,56 @@ static void check_subtrees(void)
     puts("10,000 subtree walks matched in count and order.");
 }
 
+static int allocations, releases;
+unsigned char move_leaf;
+
+void GAME_ABI *allocate_pairs(size_t bytes, int alignment)
+{
+    if (alignment != 16 || !bytes || bytes % sizeof(Hit)) exit(1);
+    ++allocations;
+    void *memory = aligned_alloc(16, bytes);
+    if (!memory) exit(1);
+    return memory;
+}
+
+void GAME_ABI free_pairs(void *memory)
+{
+    ++releases;
+    free(memory);
+}
+
+/* The rightmost path leaves one pending sibling at each level. Force
+ * two stack expansions, then repeat with a callback moving the shared
+ * leaf out of reach. No bounds may be reused across that callback. */
+static void check_deep_tree(void)
+{
+    enum { DEPTH = 300 };
+    _Alignas(16) Node nodes[2 * DEPTH + 1] = {0}, leaf = {0};
+    Transform t = {{{1}, {0, 1}, {0, 0, 1}, {0}}};
+    for (int i = 0; i < DEPTH; ++i) {
+        nodes[i].child[0] = &nodes[DEPTH + 1 + i];
+        nodes[i].child[1] = &nodes[i + 1];
+    }
+    Walk *walks[] = {old_tree, new_tree};
+    for (int move = 0; move < 2; ++move) {
+        move_leaf = move;
+        size_t expected = move ? 1 : DEPTH + 1;
+        for (int k = 0; k < 2; ++k) {
+            allocations = releases = 0;
+            leaf.box = (Box){{0}, {1, 1, 1}};
+            Hit *cursor = hits[k];
+            walks[k](nodes, &leaf, &t, &cursor);
+            if (allocations != 2 || releases != 2 || cursor != hits[k] + expected) {
+                fprintf(stderr, "Unexpected stack growth or hit count (walk %d, move %d)\n", k, move);
+                exit(1);
+            }
+        }
+        if (memcmp(hits[0], hits[1], expected * sizeof(Hit))) exit(1);
+    }
+    move_leaf = 0;
+    puts("Deep traversal matched through stack growth and a moving leaf callback.");
+}
+
 static void benchmark_scene(void)
 {
     for (int i = 0; i < OBJECTS; i++) {
@@ -82,6 +132,7 @@ static void benchmark_scene(void)
         split(&tree[1], 0);
     }
     check_subtrees();
+    check_deep_tree();
     Walk *walks[] = {old_tree, new_tree};
     for (int spacing = 5; spacing >= 3; spacing--) {
         size_t count = scene(old_tree, hits[0], spacing);
