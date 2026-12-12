@@ -9,5 +9,31 @@
     "game"
   ],
   "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/physics-performance-v0.5.0/physics-performance-0.5.0.zip",
-  "sha256": "4a18756c94fbdbb9cd980b28600a0f5347564b51f2634ebd5bab5ccbcef700f7"
+  "sha256": "4a18756c94fbdbb9cd980b28600a0f5347564b51f2634ebd5bab5ccbcef700f7",
+  "history": [
+    {
+      "version": "0.4.0",
+      "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/physics-performance-v0.4.0/physics-performance-0.4.0.zip",
+      "sha256": "e0450a42f6735b917dcb48c27877f29798156ce349c0b99864cbb1539437d149",
+      "entry_point": "physics_performance.py"
+    },
+    {
+      "version": "0.3.0",
+      "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/physics-performance-v0.3.0/physics-performance-0.3.0.zip",
+      "sha256": "3ed3be852afc022114ae92ea27133278b6cbb3747273f0c2a457751d8b918e59",
+      "entry_point": "physics_performance.py"
+    },
+    {
+      "version": "0.2.0",
+      "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/physics-performance-v0.2.0/physics-performance-0.2.0.zip",
+      "sha256": "cbd47bb526aa3ef4225e40974e1d1d194e5bf122fdae5d9776394758070d926f",
+      "entry_point": "physics_performance.py"
+    },
+    {
+      "version": "0.1.0",
+      "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/physics-performance-v0.1.0/physics-performance-0.1.0.zip",
+      "sha256": "135ed64c5166aec8897f8c8ce1b1b7d4bf703a2245822154e347561bba4486aa",
+      "entry_point": "physics_performance.py"
+    }
+  ]
 }

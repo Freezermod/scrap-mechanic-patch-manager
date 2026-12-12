@@ -20,6 +20,17 @@ To build it, install a managed Python 3.12 with `uv python install 3.12`, build 
 
 ## Patch updates
 
+Use **Versions…** on a patch to see the releases listed by its configured source. The picker marks the latest and current versions. Choose a row and click **Use version** to upgrade or downgrade directly. Close the game first. An enabled patch stays enabled and a disabled patch stays disabled. The selection persists until you change it or use **Update**. **Check updates** only checks for new releases.
+
+The picker needs access to the source manifest. The manager verifies archive checksums before caching downloads. A source without a history lists only its latest release. The previous package remains available through **Roll back** even when the source is offline. Older managers can still use the same update URLs.
+
+The equivalent commands in the AppImage are shown below. Substitute your actual game directory.
+
+```sh
+./Scrap-Mechanic-Patch-Manager-x86_64.AppImage --cli versions physics-performance
+./Scrap-Mechanic-Patch-Manager-x86_64.AppImage --cli --game "/path/to/Scrap Mechanic" select physics-performance 0.4.0
+```
+
 Use **Check updates**, then **Update** on the patch you want. A failed application attempts to reapply the previous package. **Roll back** switches to the preceding cached or bundled version for the selected game installation or profile. The manager uses the bundled version as its fallback when upgrading an older installation it did not track. If an update is interrupted, run **Update** again to recover before retrying.
 
 Open **Patch sources** to change a patch's manifest URL or add a patch. Sources are stored in `patch-sources.json` alongside the manager config. The default links point to the manifests in this repository. Packages are cached by version and SHA-256. A release version identifies immutable package bytes.

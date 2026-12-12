@@ -95,6 +95,10 @@ class PatchRow(QWidget):
         self.detail.setWordWrap(True)
         self.detail.hide()
         copy.addWidget(self.detail)
+        self.versions_button = QPushButton("Versions…")
+        self.versions_button.setAccessibleName(f"Choose a version of {name}")
+        self.versions_button.setToolTip("Choose any release listed by this patch source")
+        copy.addWidget(self.versions_button, 0, Qt.AlignmentFlag.AlignLeft)
         layout.addLayout(copy, 1)
 
         actions = QVBoxLayout()
@@ -154,6 +158,7 @@ class PatchRow(QWidget):
         )
         self.rollback_button.setVisible(bool(result and result.get("can_rollback")))
         self.rollback_button.setEnabled(not busy and has_path)
+        self.versions_button.setEnabled(not busy and has_path and not needs_recovery)
 
 
 class PatchManagerWindow(QWidget):
@@ -269,6 +274,7 @@ class PatchManagerWindow(QWidget):
             row.button.clicked.connect(lambda checked=False, patch=patch: self.toggle(patch))
             row.update_button.clicked.connect(lambda checked=False, patch=patch: self.run("update", patch))
             row.rollback_button.clicked.connect(lambda checked=False, patch=patch: self.run("rollback", patch))
+            row.versions_button.clicked.connect(lambda checked=False, patch=patch: self.run("versions", patch))
             self.rows[patch] = row
             if patch == NOCLIP:
                 key_row = QHBoxLayout()
@@ -404,7 +410,29 @@ class PatchManagerWindow(QWidget):
         if "enabled" in state:
             self.run("disable" if state["enabled"] else "enable", patch)
 
-    def run(self, action, patch=None, settings=None, key=None):
+    def choose_version(self, patch, releases):
+        current = self.results.get(patch, {}).get("version")
+        dialog = QInputDialog(self)
+        dialog.setWindowTitle(self.patches[patch]["name"])
+        dialog.setLabelText("Choose a release. Enabled patches will be switched immediately.")
+        labels = []
+        for i, release in enumerate(releases):
+            tags = (["latest"] if i == 0 else []) + (["current"] if release["version"] == current else [])
+            labels.append(release["version"] + ("  ·  " + ", ".join(tags) if tags else ""))
+        dialog.setComboBoxItems(labels)
+        dialog.setComboBoxEditable(False)
+        dialog.setOption(QInputDialog.InputDialogOption.UseListViewForComboBoxItems)
+        dialog.setOkButtonText("Use version")
+        if not dialog.exec() or dialog.textValue() not in labels:
+            self.show_message("Version unchanged.")
+            return
+        release = releases[labels.index(dialog.textValue())]
+        if release["version"] == current:
+            self.show_message(f"Already on {current}.")
+        else:
+            self.run("select", patch, release=release)
+
+    def run(self, action, patch=None, settings=None, key=None, release=None):
         if self.command is not None:
             return
         settings = settings if settings is not None else self.save_paths()
@@ -417,7 +445,12 @@ class PatchManagerWindow(QWidget):
         if patch:
             self.action_error.pop(patch, None)
             args.append(patch)
-            if action == "bind":
+            if action == "select":
+                args += [release["version"], "--sha256", release["sha256"]]
+                self.show_message(f"Switching to {release['version']}…")
+            elif action == "versions":
+                self.show_message("Loading published versions…")
+            elif action == "bind":
                 args.append(key)
                 self.show_message("Saving Noclip key…")
             else:
@@ -465,12 +498,18 @@ class PatchManagerWindow(QWidget):
                     self.show_message(f"{count} patch updates available." if count else "No updates found.")
         elif "error" in result.get(patch, {}):
             self.action_error[patch] = result[patch]["error"]
-            self.show_message(f"Could not {action} {self.patches[patch]['name']}.", error=True)
+            verb = {"versions": "load versions for", "select": "switch versions for"}.get(action, action)
+            self.show_message(f"Could not {verb} {self.patches[patch]['name']}.", error=True)
+        elif action == "versions" and result.get(patch, {}).get("versions"):
+            self.complete()
+            if not self.close_when_done:
+                self.choose_version(patch, result[patch]["versions"])
+            return
         elif "enabled" in result.get(patch, {}):
             self.results[patch] = result[patch]
             if action == "bind":
                 self.show_message(f"Noclip toggle key set to {result[patch]['binding']}.")
-            elif action in ("update", "rollback"):
+            elif action in ("update", "rollback", "select"):
                 self.show_message(f"{self.patches[patch]['name']} is now on {result[patch]['version']}.")
             else:
                 state = "enabled" if result[patch]["enabled"] else "disabled"

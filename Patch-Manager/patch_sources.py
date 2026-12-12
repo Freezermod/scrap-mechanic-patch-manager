@@ -195,6 +195,33 @@ def read_manifest(source):
     return Manifest.parse(json.loads(fetch(source, 128 * 1024)), source)
 
 
+def release_list(document, source):
+    """Expand optional, newest-first history without changing the schema 1 head."""
+    latest = Manifest.parse(document, source)
+    history = document.get("history", [])
+    if not isinstance(history, list):
+        raise ValueError("Patch history must be a list.")
+    versions = {latest.version: latest}
+    for row in history:
+        if not isinstance(row, dict) or not {"version", "archive", "sha256"} <= row.keys():
+            raise ValueError("Each older release needs its version, archive and SHA-256.")
+        if row.keys() - {"version", "archive", "sha256", "entry_point"}:
+            raise ValueError("Unexpected fields in patch history.")
+        previous = Manifest.parse({**document, **row}, source)
+        if previous.version in versions or version_key(previous.version) >= version_key(latest.version):
+            raise ValueError("Patch history must contain unique versions older than the latest release.")
+        versions[previous.version] = previous
+    return sorted(versions.values(), key=lambda item: version_key(item.version), reverse=True)
+
+
+def published_versions(patch, entry):
+    source = entry["source"]
+    releases = release_list(json.loads(fetch(source, 128 * 1024)), source)
+    if releases[0].id != patch or releases[0].paths != tuple(entry["paths"]):
+        raise ValueError("The source changed the patch ID or required install paths.")
+    return releases
+
+
 def source_file():
     return config_path().with_name("patch-sources.json")
 

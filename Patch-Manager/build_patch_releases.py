@@ -2,10 +2,11 @@
 
 import argparse
 import hashlib
+import json
 from pathlib import Path
 import zipfile
 
-from patch_sources import BUNDLED, BUNDLED_VERSION, PROJECT, REPOSITORY, save_json, version_key
+from patch_sources import BUNDLED, BUNDLED_VERSION, PROJECT, REPOSITORY, release_list, save_json, version_key
 
 # These can be installed through Patch sources without changing the stable AppImage.
 OPTIONAL = {
@@ -54,8 +55,24 @@ def package_files(patch):
                 yield item, relative
 
 
+def older_releases(patch, version):
+    """Carry published versions forward even in shallow checkouts."""
+    source = PROJECT / "updates" / f"{patch}.json"
+    if not source.is_file():
+        return []
+    releases = release_list(json.loads(source.read_text(encoding="utf-8")),
+                            f"github://{REPOSITORY}/main/updates/{patch}.json")
+    if releases[0].id != patch or releases[0].paths != RELEASES[patch][2]:
+        raise ValueError("Published patch ID or install paths differ.")
+    if version_key(version) < version_key(releases[0].version):
+        raise ValueError("Cannot build an update older than the published version.")
+    return [dict(version=r.version, archive=r.archive, sha256=r.sha256, entry_point=r.entry_point)
+            for r in releases if r.version != version]
+
+
 def build(patch, version, output):
     name, description, paths, entry_point = RELEASES[patch]
+    history = older_releases(patch, version)
     filename = f"{patch}-{version}.zip"
     target = output / filename
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
@@ -67,6 +84,8 @@ def build(patch, version, output):
         "archive": f"https://github.com/{REPOSITORY}/releases/download/{patch}-v{version}/{filename}",
         "sha256": hashlib.sha256(target.read_bytes()).hexdigest(),
     }
+    if history:
+        manifest["history"] = history
     save_json(output / f"{patch}.json", manifest)
     print(target)
 

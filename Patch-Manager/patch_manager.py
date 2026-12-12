@@ -11,7 +11,7 @@ import zipfile
 from patch_manager_config import config_path
 from patch_sources import (
     BUNDLED, BUNDLED_VERSION, add_source, bundled_path, cache_package, catalog, install_record,
-    installed_package, local_json, package_path, read_manifest, save_json, version_key,
+    installed_package, local_json, package_path, published_versions, read_manifest, save_json, version_key,
 )
 
 
@@ -128,17 +128,28 @@ def ensure_closed():
             raise ValueError("Close Scrap Mechanic before applying an update or rollback.")
 
 
-def change_package(patch, entry, action, record, state, game, user_data):
+def change_package(patch, entry, action, record, state, game, user_data, version=None, digest=None):
     current = state.get("current")
     previous_status = apply_patch(patch, current, "status", game, user_data)
     current_version = installed_version(patch, current, previous_status, game, user_data)
-    if action == "update":
-        candidate = read_manifest(entry["source"])
-        if candidate.id != patch or candidate.paths != tuple(entry["paths"]):
-            raise ValueError("The source changed the patch ID or required install paths.")
-        if current_version and version_key(candidate.version) <= version_key(current_version):
-            if candidate.version == current_version and current and candidate.sha256 != current["sha256"]:
+    if action in ("update", "select"):
+        if action == "select":
+            version_key(version)
+            releases = published_versions(patch, entry)
+            candidate = next((item for item in releases if item.version == version), None)
+            if not candidate:
+                raise ValueError(f"Version {version} is not listed by this patch source.")
+            if digest is not None and candidate.sha256 != digest:
+                raise ValueError("The selected release changed. Refresh Versions and try again.")
+        else:
+            candidate = read_manifest(entry["source"])
+            if candidate.id != patch or candidate.paths != tuple(entry["paths"]):
+                raise ValueError("The source changed the patch ID or required install paths.")
+        for known in (current, state.get("previous")):
+            if known and known["version"] == candidate.version and known["sha256"] != candidate.sha256:
                 raise ValueError("The source changed an existing release. Publish a new patch version.")
+        if current_version == candidate.version or (
+                action == "update" and current_version and version_key(candidate.version) < version_key(current_version)):
             return {**previous_status, "version": current_version, "can_rollback": state.get("has_previous", False)}
         target = cache_package(candidate)
     else:
@@ -167,13 +178,16 @@ def change_package(patch, entry, action, record, state, game, user_data):
     return {**status, "version": version_of(patch, target), "can_rollback": can_rollback}
 
 
-def run_patch(patch, action, game, user_data, key=None):
+def run_patch(patch, action, game, user_data, key=None, version=None, digest=None):
     from filelock import FileLock, Timeout
 
     patch = MCP if patch == "blueprint-editor" else patch
     entry = catalog().get(patch)
     if entry is None:
         raise ValueError(f"Unknown patch {patch}. Add its source first.")
+    if action == "versions":
+        return {"versions": [{"version": release.version, "sha256": release.sha256}
+                             for release in published_versions(patch, entry)]}
     provided = dict(game=game, user_data=user_data)
     for path in entry["paths"]:
         if provided[path] is None:
@@ -185,25 +199,24 @@ def run_patch(patch, action, game, user_data, key=None):
     def run():
         state = local_json(record, {})
         current = state.get("current")
-        version = version_of(patch, current)
         if state.get("pending"):
             if action in ("status", "check"):
                 return {"error": "Update recovery pending. Run Update to recover the previous version.",
-                        "version": version, "can_rollback": state.get("has_previous", False)}
+                        "version": version_of(patch, current), "can_rollback": state.get("has_previous", False)}
             ensure_closed()
             apply_selected(patch, current, state.pop("pending"), game, user_data)
             save_json(record, state)
-        if action in ("update", "rollback"):
-            return change_package(patch, entry, action, record, state, game, user_data)
+        if action in ("update", "rollback", "select"):
+            return change_package(patch, entry, action, record, state, game, user_data, version, digest)
         status = apply_patch(patch, current, "status" if action == "check" else action, game, user_data, key)
-        version = installed_version(patch, current, status, game, user_data)
-        status.update(version=version, can_rollback=state.get("has_previous", False))
+        installed = installed_version(patch, current, status, game, user_data)
+        status.update(version=installed, can_rollback=state.get("has_previous", False))
         if action == "check":
             manifest = read_manifest(entry["source"])
             if manifest.id != patch or manifest.paths != tuple(entry["paths"]):
                 raise ValueError("The source changed the patch ID or required install paths.")
             status["available_version"] = manifest.version
-            status["update_available"] = version is None or version_key(manifest.version) > version_key(version)
+            status["update_available"] = installed is None or version_key(manifest.version) > version_key(installed)
         return status
 
     if action in ("status", "check"):
@@ -237,6 +250,11 @@ def main():
         commands.add_parser(action).add_argument("patch", nargs="?")
     for action in ("enable", "disable", "update", "rollback"):
         commands.add_parser(action).add_argument("patch")
+    commands.add_parser("versions").add_argument("patch")
+    select = commands.add_parser("select")
+    select.add_argument("patch")
+    select.add_argument("version")
+    select.add_argument("--sha256")
     bind = commands.add_parser("bind")
     bind.add_argument("patch", choices=(NOCLIP,))
     bind.add_argument("key", type=str.upper)
@@ -256,7 +274,8 @@ def main():
     failed = False
     for patch in (args.patch,) if args.patch else catalog():
         try:
-            result[patch] = run_patch(patch, args.action, args.game, args.user_data, getattr(args, "key", None))
+            result[patch] = run_patch(patch, args.action, args.game, args.user_data, getattr(args, "key", None),
+                                      getattr(args, "version", None), getattr(args, "sha256", None))
         except (ValueError, OSError, zipfile.BadZipFile) as error:
             result[patch] = {"error": str(error)}
             failed = True
