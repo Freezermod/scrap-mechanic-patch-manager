@@ -9,6 +9,14 @@
 #define BLOCK(name) extern const BYTE name##_code[], name##_end[]
 BLOCK(update);
 extern const BYTE update_address[], islands_address[], scatter_address[], activation_address[];
+BLOCK(initial);
+BLOCK(difference);
+BLOCK(extents);
+BLOCK(corner);
+BLOCK(vertices);
+BLOCK(tail);
+BLOCK(axes);
+BLOCK(points);
 BLOCK(tree);
 BLOCK(workers);
 BLOCK(expand);
@@ -28,6 +36,11 @@ typedef struct {
 // Only the existing scheduler entry is checked without being modified.
 enum { SCHEDULER_RVA = 0xca2210 };
 static const Region regions[] = {
+    {0xcdd080, 0x2f8, 0xca1b469b},
+    {0xcaf8b0, 0x163, 0x0c5242d8},
+    {0xca3220, 0x47f, 0x29b8458b},
+    {0xca2ee0, 0x1eb, 0xc627d2dd},
+    {0xcde6b0, 0x19b8, 0x280e99f3},
     {0xca2210, 0x27, 0x08d5d094},
     {0xcab960, 0x7b, 0xe6f221fb},
     {0x7ac010, 0x3fb, 0x022d6c5d},
@@ -48,6 +61,14 @@ typedef struct {
 static const Edit edits[] = {
     EDIT(update, 0xcab984, 0x3d),
     EDIT(workers, 0x7ac03f, 6),
+    EDIT(initial, 0xcdd0ca, 0x106),
+    EDIT(difference, 0xcdd1e7, 0x175),
+    EDIT(extents, 0xcaf8e4, 0x109),
+    EDIT(corner, 0xca3273, 0x4d),
+    EDIT(vertices, 0xca2f25, 0x10d),
+    EDIT(tail, 0xca3048, 0x3c),
+    EDIT(axes, 0xcdecf1, 0x14c),
+    EDIT(points, 0xcdee53, 0x158),
     EDIT(tree, 0xcc9bd6, 0x2a9),
     EDIT(expand, 0xcc9f65, 0x107),
     EDIT(children, 0xcca1ee, 0x641),

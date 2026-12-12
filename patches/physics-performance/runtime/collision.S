@@ -516,3 +516,276 @@ update_address:
     .org update_code+0x3d,0x90
 .Lbounds_done:
 update_end:
+
+/* A box selects its support corner by negating the extent on each
+ * strictly negative axis. An unordered comparison or -0 selects +. */
+.global corner_code, corner_end
+corner_code:
+    movq xmm0, [r8]
+    movss xmm1, [r8+8]
+    movlhps xmm0, xmm1
+    xorps xmm1, xmm1
+    cmpltps xmm0, xmm1
+    pslld xmm0, 31
+    movups xmm2, [r10+0x30]
+    xorps xmm2, xmm0
+    pcmpeqd xmm1, xmm1
+    psrldq xmm1, 4
+    andps xmm2, xmm1
+    movups [rdx], xmm2
+    jmp .Lcorner_done
+    .org corner_code+0x4d, 0x90
+.Lcorner_done:
+corner_end:
+
+/* Four hull vertices at once. Transpose the products and sum (x+y)+z
+ * per vertex. Keep the original first-wins reduction in vertex order.
+ * The scalar tail handles the final 0..3 vertices. */
+.macro consider lane
+    pshufd xmm0, xmm5, \lane*0x55
+    lea eax, [rcx+\lane]
+    comiss xmm0, xmm2
+    cmova edx, eax
+    maxss xmm0, xmm2
+    movaps xmm2, xmm0
+.endm
+.global vertices_code, vertices_end
+vertices_code:
+    mov edx, -1
+    xor ecx, ecx
+    xor r8d, r8d
+    cmp r10d, 4
+    jl .Ltail
+    lea r11d, [r10-3]
+    movaps [rsp+0x40], xmm6
+    movaps [rsp+0x30], xmm7
+    mov r9, rdi
+.Lvertices:
+    movaps xmm0, xmm4
+    movaps xmm1, xmm4
+    movaps xmm3, xmm4
+    movaps xmm5, xmm4
+    mulps xmm0, [r9]
+    mulps xmm1, [r9+16]
+    mulps xmm3, [r9+32]
+    mulps xmm5, [r9+48]
+    movaps xmm6, xmm0
+    movaps xmm7, xmm3
+    unpcklps xmm0, xmm1
+    unpcklps xmm3, xmm5
+    unpckhps xmm6, xmm1
+    unpckhps xmm7, xmm5
+    movaps xmm5, xmm0
+    movlhps xmm5, xmm3
+    movhlps xmm3, xmm0
+    movlhps xmm6, xmm7
+    addps xmm5, xmm3
+    addps xmm5, xmm6
+    consider 0
+    consider 1
+    consider 2
+    consider 3
+    add r9, 64
+    add ecx, 4
+    cmp ecx, r11d
+    jl .Lvertices
+    movaps xmm7, [rsp+0x30]
+    movaps xmm6, [rsp+0x40]
+    mov r8d, ecx
+.Ltail:
+    jmp .Lvertices_done
+    .org vertices_code+0x10d, 0x90
+.Lvertices_done:
+vertices_end:
+
+.global tail_code, tail_end
+tail_code:
+.Ltail_loop:
+    movaps xmm1, xmm4
+    mulps xmm1, [r8]
+    movaps xmm0, xmm1
+    shufps xmm0, xmm1, 0x55
+    addss xmm0, xmm1
+    movhlps xmm1, xmm1
+    addss xmm0, xmm1
+    comiss xmm0, xmm2
+    cmova edx, ecx
+    maxss xmm0, xmm2
+    movaps xmm2, xmm0
+    add r8, 16
+    inc ecx
+    cmp ecx, r10d
+    jl .Ltail_loop
+    .org tail_code+0x3c, 0x90
+tail_end:
+
+/* GJK transforms a direction into each shape's local coordinates,
+ * then maps the chosen support points back into a common frame.
+ * Keep the two original support calls, iteration and stopping rules. */
+.macro local_axis matrix, output
+    pshufd xmm0, xmm3, 0
+    pshufd xmm1, xmm3, 0x55
+    pshufd xmm2, xmm3, 0xaa
+    movups xmm4, [\matrix]
+    mulps xmm0, xmm4
+    movups xmm4, [\matrix+16]
+    mulps xmm1, xmm4
+    movups xmm4, [\matrix+32]
+    mulps xmm2, xmm4
+    addps xmm1, xmm0
+    addps xmm1, xmm2
+    andps xmm1, xmm5
+    movaps [\output], xmm1
+.endm
+
+.global axes_code, axes_end
+axes_code:
+    pcmpeqd xmm5, xmm5
+    psrldq xmm5, 4
+    movq xmm3, [rsi]
+    movss xmm0, [rsi+8]
+    movlhps xmm3, xmm0
+    local_axis rbp+0x60, rbp-0x70
+    pshufd xmm4, xmm12, 0
+    xorps xmm3, xmm4
+    local_axis rbp+0xa0, rbp-0x60
+    mov rcx, [rbx+0x30]
+    lea r8, [rbp-0x60]
+    lea rdx, [rbp-0x30]
+    jmp .Laxes_done
+    .org axes_code+0x14c, 0x90
+.Laxes_done:
+axes_end:
+
+.macro world_point matrix, input, output, point
+    movaps xmm0, [\input]
+    movaps xmm1, xmm0
+    movaps xmm2, xmm0
+    movups xmm4, [\matrix]
+    mulps xmm0, xmm4
+    movups xmm4, [\matrix+16]
+    mulps xmm1, xmm4
+    movups xmm4, [\matrix+32]
+    mulps xmm2, xmm4
+    movaps xmm3, xmm0
+    unpcklps xmm0, xmm1
+    unpckhps xmm3, xmm1
+    xorps xmm1, xmm1
+    movaps xmm4, xmm2
+    unpcklps xmm2, xmm1
+    unpckhps xmm4, xmm1
+    movaps \point, xmm0
+    movlhps \point, xmm2
+    movhlps xmm2, xmm0
+    movlhps xmm3, xmm4
+    addps xmm2, \point
+    addps xmm2, xmm3
+    movups xmm4, [\matrix+48]
+    addps xmm2, xmm4
+    andps xmm2, xmm7
+    movups [\output], xmm2
+    movaps \point, xmm2
+.endm
+
+.global points_code, points_end
+points_code:
+    pcmpeqd xmm7, xmm7
+    psrldq xmm7, 4
+    world_point rbp+0xa0, rbp-0x30, rbp-0x50, xmm5
+    world_point rbp+0x60, rbp-0x20, rbp-0x10, xmm8
+    /* Restore the six scalar inputs of the original separation test. */
+    pshufd xmm6, xmm5, 0x55
+    pshufd xmm4, xmm5, 0xaa
+    pshufd xmm9, xmm8, 0x55
+    pshufd xmm7, xmm8, 0xaa
+    jmp .Lpoints_done
+    .org points_code+0x158, 0x90
+.Lpoints_done:
+points_end:
+
+/* The initial support queries use the opposite direction convention
+ * from the refinement loop. Preserve the planar mode and point order. */
+.global initial_code, initial_end
+initial_code:
+    pcmpeqd xmm5, xmm5
+    psrldq xmm5, 4
+    movq xmm3, [rax]
+    movss xmm0, [rax+8]
+    movlhps xmm3, xmm0
+    local_axis rdi, rsp+0x20
+    pcmpeqd xmm4, xmm4
+    pslld xmm4, 31
+    xorps xmm3, xmm4
+    local_axis rsi, rsp+0x30
+    lea rdx, [rsp+0x40]
+    jmp .Linitial_done
+    .org initial_code+0x106, 0x90
+.Linitial_done:
+initial_end:
+
+.global difference_code, difference_end
+difference_code:
+    mov rcx, [rsp+0xd0]
+    mov rax, [rsp+0xd8]
+    pcmpeqd xmm7, xmm7
+    psrldq xmm7, 4
+    cmp byte ptr [rsp+0xc8], 0
+    je .Lspatial
+    psrldq xmm7, 4
+.Lspatial:
+    world_point rdi, rsp+0x40, rcx, xmm5
+    world_point rsi, rsp+0x50, rax, xmm6
+    subps xmm5, xmm6
+    mov rax, [rsp+0xe0]
+    movups [rax], xmm5
+    lea r11, [rsp+0x90]
+    jmp .Ldifference_done
+    .org difference_code+0x175, 0x90
+.Ldifference_done:
+difference_end:
+
+/* Boxes and cylinders have local half-extents and a dynamic margin.
+ * Keep the virtual margin query in the game, and project all three
+ * rows of the absolute basis with the same (x+y)+z association. */
+.global extents_code, extents_end
+extents_code:
+    pcmpeqd xmm5, xmm5
+    psrld xmm5, 1
+    shufps xmm0, xmm0, 0
+    movups xmm4, [rbx+0x30]
+    addps xmm0, xmm4
+    movups xmm1, [rdi]
+    movups xmm2, [rdi+16]
+    movups xmm3, [rdi+32]
+    andps xmm1, xmm5
+    andps xmm2, xmm5
+    andps xmm3, xmm5
+    mulps xmm1, xmm0
+    mulps xmm2, xmm0
+    mulps xmm3, xmm0
+    movaps xmm4, xmm1
+    unpcklps xmm1, xmm2
+    unpckhps xmm4, xmm2
+    xorps xmm2, xmm2
+    movaps xmm0, xmm3
+    unpcklps xmm3, xmm2
+    unpckhps xmm0, xmm2
+    movaps xmm5, xmm1
+    movlhps xmm5, xmm3
+    movhlps xmm3, xmm1
+    movlhps xmm4, xmm0
+    addps xmm5, xmm3
+    addps xmm5, xmm4
+    pcmpeqd xmm2, xmm2
+    psrldq xmm2, 4
+    movups xmm0, [rdi+48]
+    andps xmm0, xmm2
+    movaps xmm1, xmm0
+    subps xmm0, xmm5
+    addps xmm1, xmm5
+    movups [rsi], xmm0
+    movups [rbp], xmm1
+    jmp .Lextents_done
+    .org extents_code+0x109, 0x90
+.Lextents_done:
+extents_end:

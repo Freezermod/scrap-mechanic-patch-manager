@@ -115,9 +115,11 @@ static int order(const void *a, const void *b)
 
 #include "scene.h"
 #include "update.h"
+#include "support.h"
 
 int main(void)
 {
+    check_support();
     check_lists();
     check_updates();
     check_scatter();
@@ -168,6 +170,7 @@ int main(void)
     }
     benchmark_scene();
     benchmark_updates();
+    benchmark_support();
     for (int i = 0; i < 4; i++)
         qsort(times[i], RUNS, sizeof(double), order);
     for (int i = 0; i < 4; i += 2)

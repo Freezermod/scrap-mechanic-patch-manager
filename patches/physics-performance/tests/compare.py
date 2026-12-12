@@ -32,6 +32,18 @@ with tempfile.TemporaryDirectory() as folder:
     with game.open("rb") as exe:
         if not supported_build(exe):
             sys.exit("Expected original 0.7.3.776 routines")
+        # compare.S relocates RIP-relative constants from .rdata into
+        # the harness. Check the original values at each load site.
+        for displacement, expected in (
+            (0xca2ee0 + 0x41, 0xff7fffff),
+            (0xca3273 + 0x12, 0x80000000),
+            (0xcdd0ca + 0x78, 0x80000000),
+            (0xcaf8e4 + 4, 0x7fffffff),
+        ):
+            exe.seek(displacement - 0xc00)  # .text
+            target = displacement + 4 + struct.unpack("<i", exe.read(4))[0]
+            exe.seek(target - 0xe00)  # .rdata
+            assert struct.unpack("<I", exe.read(4))[0] == expected
         for offset, length, _ in REGIONS:
             exe.seek(offset)
             routine = exe.read(length)
@@ -95,7 +107,7 @@ with tempfile.TemporaryDirectory() as folder:
                 (tmp / "children.bin").write_bytes(routine[0x6ee:0xd2f])
             if base == 0xd4b9b0:
                 (tmp / "old_scatter.bin").write_bytes(routine[:0xdd])
-            if base in (0xcee2a0, 0xcee880):
+            if base in (0xcee2a0, 0xcee880, 0xca2ee0):
                 (tmp / f"old_{base:x}.bin").write_bytes(routine)
                 (tmp / f"new_{base:x}.bin").write_bytes(patched)
 

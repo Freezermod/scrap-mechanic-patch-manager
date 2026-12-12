@@ -319,3 +319,149 @@ new_scatter:
 .endm
 walk old_update,1
 walk new_update,0
+
+/* Execute the game's small-hull support function with up to nine
+ * vertices. The larger-hull branch calls an external game helper. */
+.text
+.Lminus_max: .long 0xff7fffff
+.Lnegative: .long 0x80000000
+.macro hull name, file
+.p2align 5
+.global \name
+\name:
+    .incbin "\file", 0, 0x41
+    .long .Lminus_max - . - 4
+    .incbin "\file", 0x45
+.endm
+hull old_hull, old_ca2ee0.bin
+hull new_hull, new_ca2ee0.bin
+
+.macro corner name, original
+.global \name
+\name:
+    mov r10, rdi
+    mov r8, rsi
+.if \original
+    .incbin "0xca3273.bin", 0, 0x12
+    .long .Lnegative - . - 4
+    .incbin "0xca3273.bin", 0x16
+.else
+    .incbin "corner_code.bin"
+.endif
+    ret
+.endm
+corner old_corner, 1
+corner new_corner, 0
+
+/* The harness supplies the two support results directly. Save both
+ * the stack vectors and the scalar inputs of the next GJK step. */
+.macro query name, axes, points
+.global \name
+\name:
+    push rbx
+    push rbp
+    sub rsp, 0x208
+    lea rbp, [rsp+0x100]
+    mov rbx, rdi
+    mov r11, rdx
+    xor eax, eax
+1:  movups xmm0, [rdi+rax]
+    movaps [rbp+rax+0x60], xmm0
+    add eax, 16
+    cmp eax, 128
+    jb 1b
+    movss xmm12, [rip+.Lnegative]
+    .incbin "\axes"
+    movaps xmm0, [rbp-0x60]
+    movaps xmm1, [rbp-0x70]
+    movups [r11], xmm0
+    movups [r11+16], xmm1
+    movups xmm0, [rsi+16]
+    movups xmm1, [rsi+32]
+    movaps [rbp-0x30], xmm0
+    movaps [rbp-0x20], xmm1
+    .incbin "\points"
+    movaps xmm0, [rbp-0x50]
+    movaps xmm1, [rbp-0x10]
+    movups [r11+32], xmm0
+    movups [r11+48], xmm1
+    movss [r11+64], xmm5
+    movss [r11+68], xmm6
+    movss [r11+72], xmm4
+    movss [r11+76], xmm8
+    movss [r11+80], xmm9
+    movss [r11+84], xmm7
+    add rsp, 0x208
+    pop rbp
+    pop rbx
+    ret
+.endm
+query old_query, 0xcdecf1.bin, 0xcdee53.bin
+query new_query, axes_code.bin, points_code.bin
+
+/* Supply the initial support function's Win64 frame. The fourth
+ * argument enables projection onto the XY plane. */
+.macro initial name, original, difference
+.global \name
+\name:
+    sub rsp, 0xf8
+    mov rax, rsi
+    mov [rsp+0xc0], rax
+    mov [rsp+0xc8], ecx
+    mov [rsp+0xd0], rdx
+    lea rcx, [rdx+16]
+    mov [rsp+0xd8], rcx
+    lea rcx, [rdx+32]
+    mov [rsp+0xe0], rcx
+    mov rdx, rdi
+    lea rsi, [rdi+64]
+    mov r9, rsi
+    xorps xmm8, xmm8
+    movaps [rsp+0x20], xmm8
+    movaps [rsp+0x30], xmm8
+.if \original
+    .incbin "0xcdd0ca.bin", 0, 0x78
+    .long .Lnegative - . - 4
+    .incbin "0xcdd0ca.bin", 0x7c
+.else
+    .incbin "initial_code.bin"
+.endif
+    mov rax, [rsp+0xc0]
+    mov rcx, [rsp+0xd0]
+    movups xmm1, [rax+16]
+    movups xmm2, [rax+32]
+    movaps [rsp+0x40], xmm1
+    movaps [rsp+0x50], xmm2
+    movaps xmm1, [rsp+0x20]
+    movaps xmm2, [rsp+0x30]
+    movups [rcx+48], xmm1
+    movups [rcx+64], xmm2
+    .incbin "\difference"
+    add rsp, 0xf8
+    ret
+.endm
+initial old_initial, 1, 0xcdd1e7.bin
+initial new_initial, 0, difference_code.bin
+
+.macro extents name, original
+.global \name
+\name:
+    push rbp
+    push rbx
+    mov rbx, rsi
+    mov rsi, rdx
+    lea rbp, [rdx+16]
+.if \original
+    .incbin "0xcaf8e4.bin", 0, 4
+    .long .Labsolute - . - 4
+    .incbin "0xcaf8e4.bin", 8
+.else
+    .incbin "extents_code.bin"
+.endif
+    pop rbx
+    pop rbp
+    ret
+.endm
+.Labsolute: .long 0x7fffffff
+extents old_extents, 1
+extents new_extents, 0
