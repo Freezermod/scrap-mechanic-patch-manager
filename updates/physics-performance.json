@@ -3,11 +3,11 @@
   "id": "physics-performance",
   "name": "Physics Performance (experimental)",
   "description": "Speeds up compound collision checks without changing physics settings. Requires SM-DLL-Injector 1.8 and game 0.7.3.776.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "entry_point": "physics_performance.py",
   "paths": [
     "game"
   ],
-  "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/physics-performance-v0.1.0/physics-performance-0.1.0.zip",
-  "sha256": "135ed64c5166aec8897f8c8ce1b1b7d4bf703a2245822154e347561bba4486aa"
+  "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/physics-performance-v0.2.0/physics-performance-0.2.0.zip",
+  "sha256": "cbd47bb526aa3ef4225e40974e1d1d194e5bf122fdae5d9776394758070d926f"
 }

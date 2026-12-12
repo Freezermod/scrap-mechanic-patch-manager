@@ -1,6 +1,6 @@
 # Physics Performance (experimental)
 
-This optional patch targets Scrap Mechanic 0.7.3.776 on x86-64. It speeds up two calculations in Bullet's collision search for bodies built from multiple shapes. It has been tested against isolated game code and synthetic scenes. Its effect on live game FPS and simulation speed is still unknown.
+This optional patch targets Scrap Mechanic 0.7.3.776 on x86-64. Version 0.2.0 optimizes collision searches, body updates and constraint solving. It has been tested in an offline creative world with multiple trains under Proton CachyOS. Results depend on the scene and CPU.
 
 ## Installation
 
@@ -10,7 +10,7 @@ Close the game. The patch uses SM-DLL-Injector 1.8, which the Networking Fix ins
 https://raw.githubusercontent.com/Freezermod/scrap-mechanic-patch-manager/main/updates/physics-performance.json
 ```
 
-The installer checks the game routines and loader before installing `Release/DLLModules/PhysicsPerformance.dll`. The module checks both routines again at startup and skips the changes if they differ. The game executable and saves stay untouched. Close the game and select **Disable** to remove the module. Other modules and the shared loader remain installed.
+The installer checks the game routines and loader before installing `Release/DLLModules/PhysicsPerformance.dll`. The module checks all six code regions again at startup and skips the changes if they differ. The game executable and saves stay untouched. Close the game and select **Disable** to remove the module. Other modules and the shared loader remain installed.
 
 For a comparison, load the same busy scene with the patch disabled and enabled. Restart between runs. Keep the camera, physics quality and other patches fixed. Compare tick rate and FPS for the same moving mechanism over a minute each, after the world has loaded. Smart mode can change settings during a run, so a fixed quality is easier to compare. Check for changes in motion or contacts too.
 
@@ -18,21 +18,20 @@ For a comparison, load the same busy scene with the patch disabled and enabled. 
 
 Once two compound bodies are selected, the game walks trees of bounding boxes to find pairs of individual shapes worth checking. One large body can represent many shapes. Nearby or interlocking bodies can force the search to descend many branches. Each surviving pair also needs two transforms to put the shapes in world coordinates.
 
-The module uses packed SSE2 arithmetic to process several coordinates together in those two places. It preserves the grouping of floating-point sums and uses separate multiplies and adds. Collision thresholds, pair order, contact generation, joints, solver iterations, Smart mode and simulation timing are unchanged. This targets only one part of simulation cost. Worlds limited by rendering, scripts or joint solving may see little benefit.
+Version 0.2.0 retains the first release's packed SSE2 math and adds the following changes.
 
-## Test results
+- Prepare the relative rotation, absolute rotation and contact threshold once per body pair. The tree walk reuses them for every box in that search.
+- Process three coordinates together when rechecking previously detected pairs. This pass has its own floating-point addition order, which is preserved.
+- Ask the CPU to fetch upcoming bodies in three scans that check activation and group connected bodies into simulation islands. The lookahead stops at the array boundary. The game still visits bodies and assigns groups in the same order.
+- Keep the maximum squared solver error in a register across constraints. On the game's existing AVX/FMA path, overlap division with velocity updates and use separate masks for lower and upper limits. The original dot products, fused multiply-add boundaries, iteration counts and constraint order are preserved.
 
-On a Ryzen 7 5800XT, one million generated inputs matched the original game instructions bit for bit for transformed bounds, overlap decisions and both child transforms. The tests include touching boxes and a one-float separation. Median time including the test wrappers fell from 17.5 to 5.9 ns for the bounds check and from 34.8 to 16.1 ns for the two transforms.
+The patch leaves Smart mode, simulation timing, contact thresholds and sleeping rules unchanged. Rendering, scripting and networking can still limit performance. For comparison with the previous release, use **Rollback** in Patch Manager if you upgraded from 0.1.0.
 
-A second test runs the game's tree traversal on 20 synthetic bodies in a 5 by 4 grid. Each body consists of 64 unit cubes in a 4 by 4 by 4 arrangement. All 190 body pairs are submitted to the search. The test records candidate pairs in order in place of the contact callback. The lists were identical across both versions.
+## Verification
 
-| Arrangement | Candidate shape pairs | Original search | Patched search |
-| --- | ---: | ---: | ---: |
-| One unit apart | 0 | 7.4 µs | 4.7 µs |
-| Touching | 3,340 | 326 µs | 176 µs |
-| Overlapping by one unit | 11,460 | 725 µs | 404 µs |
+The test harness uses the installed game's original instructions and the exact machine code assembled for the DLL. It checks all 16 edit boundaries, validates region fingerprints and verifies the activation callback target. It compares one million cases for bounds, overlap decisions, new and cached transforms and maximum solver errors. The AVX/FMA test compares two million solver updates bit for bit, including returned residuals, impulses and velocities. It also checks callback order, body state and island parent links across different array lengths.
 
-Times are medians over 11 runs. These are search times only. The benchmark excludes initial body selection, individual contact processing, constraint solving and rendering. Candidate pairs can include boxes that touch at just an edge or corner.
+A synthetic test submits all 190 pairs of 20 bodies on a 5 by 4 grid to the game's tree walk. Each body contains 64 unit cubes. The original and patched searches emitted identical ordered lists of candidate pairs for separated, touching and overlapping arrangements. Search times exclude contact generation, solving and rendering. The harness reports individual timings as well. A single box check includes setup that the full walk shares across many boxes. Solver performance also depends on how many consecutive constraints share the same bodies.
 
 ## Build and reproduce
 
@@ -42,5 +41,5 @@ Use Linux x86-64 with GCC, MinGW-w64, Python and filelock. Set `GAME` to your ga
 bash patches/physics-performance/runtime/build.sh
 python patches/physics-performance/tests/compare.py "$GAME/Release/ScrapMechanic.exe"
 python patches/physics-performance/tests/installer.py "$GAME"
-python Patch-Manager/build_patch_releases.py --patch physics-performance --version 0.1.0
+python Patch-Manager/build_patch_releases.py --patch physics-performance --version 0.2.0
 ```

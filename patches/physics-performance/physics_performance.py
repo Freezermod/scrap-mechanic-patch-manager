@@ -12,7 +12,22 @@ from filelock import FileLock, Timeout
 
 MODULE = "PhysicsPerformance.dll"
 LOADER_HASH = "ed379e2fe4063a2e183a6240534e684e0fa942cba061783c77be8599f5b03e64"
-COLLISION_HASH = "d8ab30fb9fc9a8e0c03398c22d7347553d003ca0f4715a51de01429ad20f6538"
+REGIONS = (
+    (0xcc8f00, 0x1fc9, "1294447220ad31cab4e6650bbdb2a2a02ac226ef93c1abd2c3f60b97ad3e0f10"),
+    (0xcf1af0, 0x77c, "b5e924af294466df19ff3b7f039195220a75c6a666c5412eebbc022a6f0eacb5"),
+    (0xd4adb0, 0x27e, "ecfe496543e3f9445c276f0dbb7f4f2ed22a5ec2f97497a3a47a2d6d5bdae46f"),
+    (0xcf7dd0, 0x80, "6f640073b06271d8ee98e9505a08af14443a0778d3dbdfce0b63829e928b7e7f"),
+    (0xced6a0, 0x15e, "968eafd20bb9a2f25512ba40817d85262201c96e6c3d89d3dcca4f45344f9f7f"),
+    (0xcedc80, 0x104, "c7e0f85ec12aa690c19bc3c725e7058bc3fdbc812603e39e8c77158f8b40b81c"),
+)
+
+
+def supported_build(stream):
+    for offset, size, expected in REGIONS:
+        stream.seek(offset)
+        if sha256(stream.read(size)).hexdigest() != expected:
+            return False
+    return True
 
 
 def ensure_closed():
@@ -62,8 +77,7 @@ def configure(game, action):
         return {"enabled": False}
 
     with (release / "ScrapMechanic.exe").open("rb") as stream:
-        stream.seek(0xcc8f00)
-        supported = sha256(stream.read(0x1018)).hexdigest() == COLLISION_HASH
+        supported = supported_build(stream)
     loader = release / "vcruntime140_1.dll"
     loaded = loader.is_file() and sha256(loader.read_bytes()).hexdigest() == LOADER_HASH
     if action == "status":

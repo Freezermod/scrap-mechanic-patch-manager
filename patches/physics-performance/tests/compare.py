@@ -1,29 +1,82 @@
 """Run on x86-64 Linux with GCC and MinGW. No game code is distributed."""
-from hashlib import sha256
 from pathlib import Path
+import re
+import struct
 import subprocess
 import sys
 import tempfile
 
 tests = Path(__file__).resolve().parent
 runtime = tests.parent / "runtime"
+sys.path.insert(0, str(tests.parent))
+from physics_performance import REGIONS, supported_build
+
 game = Path(sys.argv[1])
 with tempfile.TemporaryDirectory() as folder:
     tmp = Path(folder)
-    with game.open("rb") as exe:
-        exe.seek(0xcc8f00)
-        routines = exe.read(0x1018)
-        if sha256(routines).hexdigest() != "d8ab30fb9fc9a8e0c03398c22d7347553d003ca0f4715a51de01429ad20f6538":
-            sys.exit("Expected original 0.7.3.776 collision routines")
-    (tmp / "tree.bin").write_bytes(routines[:0x59d])
-    (tmp / "bounds.bin").write_bytes(routines[0x104:0x37f])
-    (tmp / "children.bin").write_bytes(routines[0x6ee:0xd2f])
 
     def run(*command):
         subprocess.run(command, cwd=tmp, check=True)
 
     run("x86_64-w64-mingw32-gcc", "-c", runtime / "collision.S", "-o", "collision.o")
     run("x86_64-w64-mingw32-objcopy", "-O", "binary", "-j", ".text", "collision.o", "packed.bin")
+    packed = (tmp / "packed.bin").read_bytes()
+    names = subprocess.check_output(["x86_64-w64-mingw32-nm", "collision.o"], cwd=tmp, text=True)
+    symbols = {s: int(n, 16) for n, s in re.findall(r"^([0-9a-f]+) T (\w+)$", names, re.M)}
+    source = (runtime / "physics.c").read_text()
+    edits = re.findall(r"EDIT\((\w+), (0x\w+), (\w+)\)", source)
+    fingerprints = {int(addr, 16): (int(size, 16), int(digest, 16))
+                    for addr, size, digest in re.findall(r"\{(0x\w+), (0x\w+), (0x\w+)\}", source)}
+    checked = set()
+    assert len(REGIONS) == len(fingerprints)
+    with game.open("rb") as exe:
+        if not supported_build(exe):
+            sys.exit("Expected original 0.7.3.776 routines")
+        for offset, length, _ in REGIONS:
+            exe.seek(offset)
+            routine = exe.read(length)
+            base = offset + 0xc00
+            fingerprint = 2166136261
+            for byte in routine:
+                fingerprint = (fingerprint ^ byte) * 16777619 & 0xffffffff
+            assert fingerprints[base] == (length, fingerprint)
+            (tmp / "region.bin").write_bytes(routine)
+            listing = subprocess.check_output(
+                ["x86_64-w64-mingw32-objdump", "-D", "-b", "binary", "-m", "i386:x86-64",
+                 "--no-show-raw-insn", "region.bin"], cwd=tmp, text=True)
+            boundaries = {int(n, 16) for n in re.findall(r"^\s*([0-9a-f]+):", listing, re.M)}
+            patched = bytearray(routine)
+            for name, rva, span in edits:
+                start = int(rva, 16) - base
+                if not 0 <= start < length:
+                    continue
+                size = int(span, 0)
+                assert start in boundaries and start + size in boundaries
+                assert rva not in checked
+                checked.add(rva)
+                code = packed[symbols[name + "_code"]:symbols[name + "_end"]]
+                assert len(code) == size or (rva == "0xcf2bf5" and len(code) == size - 1)
+                if name == "activation":
+                    for block, call in [(routine[start:start+size], 0x38), (code, 0x3b)]:
+                        assert block[call] == 0xe8
+                        displacement = struct.unpack_from("<i", block, call + 1)[0]
+                        assert int(rva, 16) + call + 5 + displacement == 0xcea040
+                patched[start:start+size] = code.ljust(size, b"\x90")
+                (tmp / (name+"_code.bin")).write_bytes(code)
+                (tmp / (rva+".bin")).write_bytes(routine[start:start+size])
+            if base == 0xcc9b00:
+                (tmp / "tree.bin").write_bytes(routine[:0x59d])
+                (tmp / "bounds.bin").write_bytes(routine[0x104:0x37f])
+                (tmp / "children.bin").write_bytes(routine[0x6ee:0xd2f])
+            if base == 0xd4b9b0:
+                (tmp / "old_scatter.bin").write_bytes(routine[:0xdd])
+                (tmp / "new_scatter.bin").write_bytes(patched[:0xdd])
+            if base in (0xcee2a0, 0xcee880):
+                (tmp / f"old_{base:x}.bin").write_bytes(routine)
+                (tmp / f"new_{base:x}.bin").write_bytes(patched)
+
+    assert len(checked) == len(edits)
+    print(f"Checked {len(checked)} edit sites in {len(REGIONS)} original code regions.", flush=True)
     run("gcc", "-O2", "-Wall", "-Wextra", "-Werror", tests / "compare.c", tests / "compare.S",
         "-o", "compare", "-lm")
     run("./compare")

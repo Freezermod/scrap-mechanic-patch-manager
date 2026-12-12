@@ -58,6 +58,10 @@ static void box(Box *b)
 enum { COUNT = 128, RUNS = 11, REPS = 1000000 };
 _Alignas(16) static Pair pairs[COUNT];
 static Bodies bodies[COUNT];
+static double now(void);
+static int order(const void *, const void *);
+#include "solver.h"
+
 static void compare(int n)
 {
     Pair *p = &pairs[n % COUNT];
@@ -86,6 +90,7 @@ static void compare(int n)
     transform(&b->c, n + 2);
     transform(&b->d, n + 3);
     Transform u[2], v[2];
+    check_extra(n, b);
     old_children(b, u);
     new_children(b, v);
     if (memcmp(u, v, sizeof u)) {
@@ -111,6 +116,15 @@ static int order(const void *a, const void *b)
 
 int main(void)
 {
+    check_lists();
+    check_scatter();
+    if (__builtin_cpu_supports("avx") && __builtin_cpu_supports("fma")) {
+        for (int i = 0; i < 250000; i++)
+            check_solver(i);
+        puts("2,000,000 solver row updates matched bitwise.");
+        benchmark_rows();
+    } else
+        puts("AVX/FMA comparison skipped.");
     unsigned flags = _mm_getcsr();
     for (int mode = 0; mode < 2; mode++) {
         _mm_setcsr(mode ? flags | 0x8040 : flags & ~0x8040);
@@ -118,7 +132,7 @@ int main(void)
             compare(n);
     }
     _mm_setcsr(flags);
-    puts("1,000,000 cases matched bitwise for both blocks and the overlap decision.");
+    puts("1,000,000 cases matched for transforms, bounds, overlap and residual maxima.");
     double times[4][RUNS];
     Box box_out;
     Transform out[2];

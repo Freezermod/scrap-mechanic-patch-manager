@@ -10,7 +10,7 @@
     .long abs_mask - . - 4
     .incbin "bounds.bin", 0x139
 .else
-    .incbin "packed.bin", 0, 0x27b
+    .incbin "tree_code.bin"
 .endif
 .endm
 
@@ -34,7 +34,14 @@
     mov rdi, rsi
     mov rsi, rsp
     xor r14d, r14d
+    mov [rsp+8], r15
+    mov [rsp+0x80], rbx
+.if !\original
+    mov r14, rsp
+    mov ebx, 1
+.endif
     overlap \original
+    mov rbx, [rsp+0x80]
     setne al
     movzx eax, al
     movaps xmm0, [rbp-0x80]
@@ -69,7 +76,7 @@
 .if \original
     .incbin "children.bin"
 .else
-    .incbin "packed.bin", 0x27b, 0x641
+    .incbin "children_code.bin"
 .endif
     mov rdi, rsi
     lea rsi, [rbp+0x80]
@@ -110,9 +117,12 @@ abs_mask: .long 0x7fffffff
     mov rdx, rsi
     mov dword ptr [rbp+0x930], 0
 .Lstart\@:
-    .incbin "tree.bin", 0x7f, 0xda-0x7f
+    .incbin "tree.bin", 0x7f, 0xd6-0x7f
+.if \original
+    .incbin "tree.bin", 0xd6, 4
     .long half - . - 4
     .incbin "tree.bin", 0xde, 0x104-0xde
+.endif
     overlap \original
     .incbin "tree.bin", 0x37f, 0x38e-0x37f
     ud2
@@ -142,3 +152,93 @@ abs_mask: .long 0x7fffffff
     ret
 tree old_tree, 1
 tree new_tree, 0
+
+.macro cached name, file
+.p2align 6
+.global \name
+\name:
+    push rbp
+    sub rsp, 0x200
+    lea rbp, [rsp+0x100]
+    mov rax, rdi
+    lea rcx, [rdi+64-96]
+    mov edx, 96
+    .incbin "\file"
+    mov rdi, rsi
+    lea rsi, [rbp+0x50]
+    mov ecx, 8
+    rep movsq
+    add rsp, 0x200
+    pop rbp
+    ret
+.endm
+cached old_cached_a, 0xccb1af.bin
+cached old_cached_b, 0xccb55c.bin
+cached new_cached, cached_code.bin
+
+.macro routine name
+.p2align 6
+.global \name
+\name:
+    .incbin "\name\().bin"
+.endm
+routine old_cee2a0
+routine new_cee2a0
+routine old_cee880
+routine new_cee880
+
+.macro residual name, file
+.global \name
+\name:
+    push rbp
+    sub rsp, 256
+    lea rbp, [rsp+128]
+    movaps xmm6, xmm1
+    movaps xmm9, xmm1
+    movss [rbp-0x69], xmm6
+    .incbin "\file"
+    movaps xmm0, xmm6
+    add rsp, 256
+    pop rbp
+    ret
+.endm
+residual old_max, 0xcf29a4.bin
+residual old_snapshot, 0xcf2bf5.bin
+residual new_max, residual_code.bin
+
+.macro islands name, file
+.global \name
+\name:
+    xor edx, edx
+    xor r8d, r8d
+    xor r9d, r9d
+    .incbin "\file"
+    mov eax, edx
+    ret
+.endm
+islands old_islands, 0xd4bab2.bin
+islands new_islands, islands_code.bin
+
+/* Relocate the unchanged game visitor to an ordered recorder. */
+.macro activation name, file, offset
+.global \name
+\name:
+    push rbx
+    mov r10, rsi
+    mov rsi, rdi
+    xor ebx, ebx
+    .incbin "\file", 0, \offset
+    .long .Lvisit - . - 4
+    .incbin "\file", \offset+4
+    mov rax, r10
+    pop rbx
+    ret
+.endm
+.Lvisit:
+    mov [r10], rcx
+    add r10, 8
+    ret
+activation old_activation, 0xcf89f1.bin, 0x39
+activation new_activation, activation_code.bin, 0x3c
+routine old_scatter
+routine new_scatter

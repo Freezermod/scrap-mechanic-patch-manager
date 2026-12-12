@@ -6,7 +6,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from physics_performance import MODULE, configure
+from physics_performance import MODULE, REGIONS, configure
 
 
 def reject(action):
@@ -34,13 +34,19 @@ with tempfile.TemporaryDirectory() as root:
     assert configure(game, "enable")["enabled"]
     assert configure(game, "enable")["enabled"]
     assert configure(game, "status")["enabled"]
-    with exe.open("r+b") as stream:
-        stream.seek(0xcc8f00)
-        value = stream.read(1)[0]
-        stream.seek(0xcc8f00)
-        stream.write(bytes([value ^ 1]))
-    reject("enable")
-    assert not configure(game, "status")["enabled"]
+    for offset, size, _ in REGIONS:
+        with exe.open("r+b") as stream:
+            position = offset + size // 2
+            stream.seek(position)
+            value = stream.read(1)
+            stream.seek(position)
+            stream.write(bytes([value[0] ^ 1]))
+            stream.flush()
+            reject("enable")
+            assert not configure(game, "status")["enabled"]
+            stream.seek(position)
+            stream.write(value)
+    assert configure(game, "status")["enabled"]
     assert not configure(game, "disable")["enabled"]
     assert not configure(game, "disable")["enabled"]
     assert not module.exists()
