@@ -15,6 +15,8 @@ LOADER_HASH = "ed379e2fe4063a2e183a6240534e684e0fa942cba061783c77be8599f5b03e64"
 REGIONS = (
     (0x6db5b0, 0x6b, "7b0440edfa412418a8d2e5ad9ade81f8efb3f4d2c0962d33c3922e443243dcae"),
     (0x6ddb80, 0x1b6, "b76f86ea3e0910e07d17a9013974a63b167d90c342bdcd08fcd68a11794e5409"),
+    (0x8b7ba0, 0x29e, "9e0ebc0197241ac422d140345cad698142762acea8160bf0954fc68ddb308a2a"),
+    (0x8b7e3e, 0x78, "2bdcb47e8a3ed270ecccfae3834d25636f141ae426a1227ba3f98937efb53471"),
 )
 
 
@@ -91,7 +93,7 @@ def configure(game, action):
     if not cpu:
         raise ValueError("Renderer Performance requires an AVX2-capable system.")
     if not supported:
-        raise ValueError("Renderer Performance requires the original 0.7.3.776 camera culling routines.")
+        raise ValueError("Renderer Performance requires the original 0.7.3.776 visibility routines.")
     if not loaded:
         raise ValueError("Install SM-DLL-Injector 1.8 first. Networking Fix includes this loader.")
     data = (Path(__file__).resolve().parent / "runtime" / MODULE).read_bytes()

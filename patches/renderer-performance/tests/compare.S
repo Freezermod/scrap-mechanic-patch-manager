@@ -35,4 +35,27 @@ sphere old_sphere, original_sphere.bin
 sphere new_sphere, patched_sphere.bin
 mesh old_mesh, original_mesh.bin
 mesh new_mesh, patched_mesh.bin
+/* Set up the registers at the start of the nonempty group loop.
+ * The local test binary includes the original queue append. */
+.macro check name,bin
+.global \name
+\name:
+    push rbx
+    push r14
+    push rsi
+    mov rbx,rsi
+    mov r11,rdx
+    mov rsi,rcx
+    mov r14,r8
+    xor r10d,r10d
+    mov ecx,[r11]
+    xorps xmm3,xmm3
+    .incbin "\bin"
+    pop rsi
+    pop r14
+    pop rbx
+    ret
+.endm
+check old_batch,original_batch.bin
+check new_batch,patched_batch.bin
 .section .note.GNU-stack,"",@progbits

@@ -5,6 +5,7 @@
 #include <cpuid.h>
 
 extern const BYTE sphere_code[], sphere_end[], mesh_code[], mesh_end[];
+extern const BYTE box_code[], box_end[], tail_code[], tail_end[];
 
 typedef struct {
     DWORD rva, size, fingerprint;
@@ -15,6 +16,8 @@ typedef struct {
 static const Region regions[] = {
     {0x6dc1b0, 0x6b, 0x7a6f96d9, 0, 0x6b, sphere_code, sphere_end},
     {0x6de780, 0x1b6, 0xc0d2a91d, 0xa6, 0x52, mesh_code, mesh_end},
+    {0x8b87a0, 0x29e, 0x693c6660, 0xe6, 0x173, box_code, box_end},
+    {0x8b8a3e, 0x78, 0xb98bca0f, 0, 0xc, tail_code, tail_end},
 };
 
 // The register form of VBROADCASTSS needs AVX2. Check that the OS also

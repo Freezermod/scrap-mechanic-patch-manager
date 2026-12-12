@@ -1,4 +1,4 @@
-"""Compare the local game's two sphere checks with the MinGW replacement code."""
+"""Compare the local game's visibility checks with the MinGW replacement code."""
 from pathlib import Path
 import re
 import subprocess
@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory() as folder, Path(sys.argv[1]).open("rb") as ga
     regions = re.findall(
         r"\{(0x\w+), (0x\w+), (0x\w+), (\w+), (0x\w+), (\w+)_code, \6_end\}",
         (runtime / "renderer.c").read_text())
-    assert len(regions) == len(REGIONS) == 2
+    assert len(regions) == len(REGIONS) == 4
     for (pos, size, _), (*fields, name) in zip(REGIONS, regions):
         rva, length, digest, offset, span = (int(v, 0) for v in fields)
         assert (pos + 0xc00, size) == (rva, length)
@@ -43,8 +43,24 @@ with tempfile.TemporaryDirectory() as folder, Path(sys.argv[1]).open("rb") as ga
         assert len(replacement) == span and offset + span <= size
         if name == "mesh":
             assert offset == 0xa6 and span == 0x52
+        if name == "box":
+            assert offset == 0xe6 and span == 0x173
+            # Keep the original queue insertion between the two edits.
+            batch = original[offset:]
+            patched = replacement + batch[span:]
+            assert len(batch) == 0x1b8
+            continue
+        if name == "tail":
+            assert offset == 0 and span == 12
+            assert symbols["tail_code"] - symbols["box_code"] == len(batch)
+            (tmp / "original_batch.bin").write_bytes(batch + original[:span])
+            (tmp / "patched_batch.bin").write_bytes(patched + replacement)
+            continue
         (tmp / f"original_{name}.bin").write_bytes(original[offset:offset+span])
         (tmp / f"patched_{name}.bin").write_bytes(replacement)
     run("gcc", "-O2", "-ffp-contract=off", "-Wall", "-Wextra", "-Werror",
         tests / "compare.c", tests / "compare.S", "-lm", "-o", "compare")
     run("./compare")
+    run("gcc", "-O2", "-ffp-contract=off", "-Wall", "-Wextra", "-Werror",
+        tests / "batch.c", tests / "compare.S", "-lm", "-o", "batch")
+    run("./batch")

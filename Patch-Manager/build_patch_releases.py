@@ -11,7 +11,7 @@ from patch_sources import BUNDLED, BUNDLED_VERSION, PROJECT, REPOSITORY, save_js
 OPTIONAL = {
     "renderer-performance": (
         "Renderer Performance (experimental)",
-        "Accelerates camera visibility checks on AVX2 CPUs. Requires SM-DLL-Injector 1.8 and game 0.7.3.776.",
+        "Accelerates visibility checks for camera and shadow rendering on AVX2 CPUs. Requires SM-DLL-Injector 1.8 and game 0.7.3.776.",
         ("game",), "renderer_performance.py",
     ),
     "physics-performance": (

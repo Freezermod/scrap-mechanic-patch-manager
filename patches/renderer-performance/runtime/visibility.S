@@ -44,3 +44,103 @@ mesh_code:
     .org mesh_code + 0x52, 0x90
 mesh_end:
 .set .Lskip, mesh_code+0xd0
+
+.global box_code,box_end
+box_code:
+    /* The caller has already checked the group count and zeroed r10d.
+     * Transpose six planes once per group. Each coefficient vector holds
+     * planes 0,2,4,4,1,3,5,5. Repeating two planes avoids reading past
+     * the last row. No calls are made while these registers are live. */
+    vmovups ymm0,[rbx]
+    vmovups ymm1,[rbx+32]
+    vmovups ymm2,[rbx+64]
+    vunpcklps ymm5,ymm0,ymm1
+    vunpckhps ymm6,ymm0,ymm1
+    vunpcklps ymm7,ymm2,ymm2
+    vunpckhps ymm8,ymm2,ymm2
+    vshufps ymm11,ymm5,ymm7,0x44
+    vshufps ymm12,ymm5,ymm7,0xee
+    vshufps ymm13,ymm6,ymm8,0x44
+    vshufps ymm14,ymm6,ymm8,0xee
+    vxorps ymm3,ymm3,ymm3
+.Lnext:
+    /* Keep the scalar grouping (y + x) + (z + d) for the sphere. */
+    mov ecx,r10d
+    shl rcx,4
+    add rcx,[r11+0x28]
+    vbroadcastss ymm0,[rcx]
+    vbroadcastss ymm1,[rcx+4]
+    vbroadcastss ymm2,[rcx+8]
+    vbroadcastss ymm4,[rcx+12]
+    vmulps ymm0,ymm0,ymm11
+    vmulps ymm1,ymm1,ymm12
+    vmulps ymm2,ymm2,ymm13
+    vaddps ymm0,ymm1,ymm0
+    vaddps ymm2,ymm2,ymm14
+    vaddps ymm0,ymm0,ymm2
+    vcmpnleps ymm0,ymm4,ymm0
+    vmovmskps eax,ymm0
+    test eax,eax
+    jne .Lskipbox
+    /* For each plane test all eight corners. A NaN fails only its own
+     * corner. Comparing the maximum coordinate alone would lose this. */
+    lea rcx,[r10+r10*2]
+    mov rax,[r11+0x30]
+    lea rcx,[rax+rcx*8]
+    vbroadcastss ymm0,[rcx]
+    vbroadcastss ymm1,[rcx+4]
+    vbroadcastss ymm2,[rcx+8]
+    vbroadcastss ymm4,[rcx+12]
+    vbroadcastss ymm5,[rcx+16]
+    vbroadcastss ymm6,[rcx+20]
+    vmulps ymm0,ymm0,ymm11
+    vmulps ymm1,ymm1,ymm12
+    vmulps ymm2,ymm2,ymm13
+    vmulps ymm4,ymm4,ymm11
+    vmulps ymm5,ymm5,ymm12
+    vmulps ymm6,ymm6,ymm13
+    vaddps ymm2,ymm2,ymm14
+    vaddps ymm6,ymm6,ymm14
+    vaddps ymm7,ymm2,ymm1
+    vaddps ymm8,ymm6,ymm1
+    vaddps ymm9,ymm5,ymm2
+    vaddps ymm10,ymm6,ymm5
+/* Each y,z combination has two possible x coordinates. */
+.macro pair a,first
+    vaddps ymm1,ymm0,\a
+    vaddps ymm2,ymm4,\a
+    vcmpleps ymm1,ymm3,ymm1
+    vcmpleps ymm2,ymm3,ymm2
+.if \first
+    vorps ymm5,ymm1,ymm2
+.else
+    vorps ymm5,ymm5,ymm1
+    vorps ymm5,ymm5,ymm2
+.endif
+.endm
+    pair ymm7,1
+    pair ymm8,0
+    pair ymm9,0
+    pair ymm10,0
+    vmovmskps eax,ymm5
+    cmp al,255
+    jne .Lskipbox
+    jmp .Lemit
+.Lskipbox:
+    inc r10d
+    cmp r10d,[r11]
+    jb .Lnext
+    jmp .Lleave
+    .org box_code + 0x173,0x90
+/* The original atomic queue append occupies [0x173,0x1b8). Keep
+ * its instructions intact. Only redirect the loop back edge. */
+.Lemit:
+box_end:
+    .org box_code + 0x1b8,0x90
+.global tail_code,tail_end
+tail_code:
+    jmp .Lskipbox
+.Lleave:
+    vzeroupper
+    .org box_code + 0x1c4,0x90
+tail_end:
