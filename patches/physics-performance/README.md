@@ -1,6 +1,6 @@
 # Physics Performance (experimental)
 
-This optional patch targets Scrap Mechanic 0.7.3.776 on x86-64. Version 0.4.0 speeds up the scan for bodies that need updated collision bounds. It retains the collision search and worker count changes from 0.3.0. Results depend on the scene and CPU.
+This optional patch targets Scrap Mechanic 0.7.3.776 on x86-64. Version 0.5.0 uses the game's existing workers to prepare large lists of collision objects. It also reduces memory reads when checking for kinematic bodies. Results depend on the scene and CPU.
 
 ## Installation
 
@@ -10,11 +10,21 @@ Close the game. The patch uses SM-DLL-Injector 1.8, which the Networking Fix ins
 https://raw.githubusercontent.com/Freezermod/scrap-mechanic-patch-manager/main/updates/physics-performance.json
 ```
 
-The installer checks the game routines and loader before installing `Release/DLLModules/PhysicsPerformance.dll`. The module checks all eight code regions again at startup and skips the changes if they differ. The game executable and saves stay untouched. Close the game and select **Disable** to remove the module. Other modules and the shared loader remain installed.
+The installer checks the game routines and loader before installing `Release/DLLModules/PhysicsPerformance.dll`. The module checks all nine code regions again at startup and skips the changes if they differ. The game executable and saves stay untouched. Close the game and select **Disable** to remove the module. Other modules and the shared loader remain installed.
 
 For a comparison, load the same busy scene with the patch disabled and enabled. Restart between runs. Keep the camera, physics quality and other patches fixed. Compare tick rate and FPS for the same moving mechanism over a minute each, after the world has loaded. Smart mode can change settings during a run, so a fixed quality is easier to compare. Check for changes in motion or contacts too.
 
 ## What changes
+
+Bullet groups connected objects into simulation islands. The game visits every collision object twice to prepare and record those groups. A world with a few hundred moving bodies can have well over a hundred thousand entries in those scans.
+
+For lists of at least 32,768 objects, version 0.5.0 splits each scan into 32 ranges. The game's existing scheduler processes independent fields on distinct bodies. Once all workers finish, the game thread assigns dynamic body numbers and follows the original parent links in array order. Each range can record up to 63 dynamic indices. If there are more, the game thread rereads that range in order. A densely moving scene may benefit less. Smaller lists use a serial scan.
+
+To run just these two passes serially, use the Steam launch option `SM_PHYSICS_SERIAL_ISLANDS=1 %command%`. The separate kinematic scan checks the kinematic flag first, so most objects can skip the type lookup. All three conditions and the callback order are preserved.
+
+The implementation follows the structure of Bullet's [island manager](https://github.com/bulletphysics/bullet3/blob/d3afe76132fc76b0f9b2359cbaef47a3766e7fbb/src/BulletCollision/CollisionDispatch/btSimulationIslandManager.cpp#L66-L121) and uses the game's version of [Bullet's parallel loop interface](https://github.com/bulletphysics/bullet3/blob/d3afe76132fc76b0f9b2359cbaef47a3766e7fbb/src/LinearMath/btThreads.h). The game keeps its own Bullet build and solver.
+
+### Earlier optimizations
 
 Before the game searches for contacts, it walks a list of physics bodies. Checking whether a body needs fresh collision bounds can stall the CPU while it waits for the body’s state to arrive from memory. Version 0.4.0 asks the CPU to fetch this state up to 80 entries ahead, within the list. The scan still checks each body in order, honors forced updates and calls the game's original bounds routine. It reads the list, count and update mode again after each callback.
 
@@ -32,12 +42,39 @@ The patch retains the packed SSE2 math and other optimizations from earlier rele
 
 - Prepare the relative rotation, absolute rotation and contact threshold once per body pair. The tree walk reuses them for every box in that search.
 - Process three coordinates together when rechecking previously detected pairs. This pass has its own floating-point addition order, which is preserved.
-- Ask the CPU to fetch upcoming bodies in three scans that check activation and group connected bodies into simulation islands. The lookahead stops at the array boundary. The game still visits bodies and assigns groups in the same order.
+- Ask the CPU to fetch upcoming bodies in three scans that check activation and group connected bodies into simulation islands. The lookahead stops at the array boundary. Group numbers still follow the original body order.
 - Keep the maximum squared solver error in a register across constraints. On the game's existing AVX/FMA path, overlap division with velocity updates and use separate masks for lower and upper limits. The original dot products, fused multiply-add boundaries, iteration counts and constraint order are preserved.
 
-The patch leaves Smart mode, simulation timing, contact thresholds and sleeping rules unchanged. Rendering, scripting and networking can still limit performance. For comparison with the previous release, use **Rollback** in Patch Manager if you upgraded from 0.3.0.
+The patch leaves Smart mode, simulation timing, contact thresholds and sleeping rules unchanged. Rendering, scripting and networking can still limit performance. For comparison with the previous release, use **Rollback** in Patch Manager if you upgraded from 0.4.0.
 
 ## Verification
+
+### Version 0.5.0
+
+Four runs per version used fresh copies of the same offline Creative train scene at 1280×720 under Proton CachyOS on a Ryzen 7 5800XT. Renderer Performance 0.2.0 stayed enabled. Each measurement covered 960 simulation ticks after 240 warmup ticks, with a fixed camera and the motion recorder off. The game logged 24 seconds for each interval, or about 40 ticks per second.
+
+| Physics Performance | Estimated FPS per run | Mean FPS |
+|---|---|---:|
+| 0.4.0 | 33.29, 37.25, 35.21, 42.83 | 37.15 |
+| 0.5.0 | 52.13, 51.75, 51.79, 51.71 | 51.84 |
+
+These are short runs on one system. The baseline varied between launches. Keep comparisons within this test series because the starting save changes between releases.
+
+Separate motion runs matched all 333 dynamic body IDs at eight checkpoints. Across 2,664 samples the 95th percentile center-of-mass distance was 0.0289 game units between two 0.4.0 runs and 0.0237 and 0.0214 when comparing each with 0.5.0. A fast-spinning body produced a larger peak angular velocity difference in the cross-version comparison. These results do not establish identical trajectories.
+
+A separate instrumented run compared alternating implementations in a large offline Creative train scene. The simulation had about 180,000 collision objects. Median times for the three routines are shown below. The instrumented prototype also varied the distance of cache hints. These measurements exclude other work in the tick and cannot predict total FPS.
+
+| Routine | 0.4.0 | 32-range prototype |
+|---|---:|---:|
+| Initialize islands and find unions | 3.07 ms | 1.85 ms |
+| Record island assignments | 1.59 ms | 0.83 ms |
+| Check kinematic bodies | 1.98 ms | 1.48 ms |
+
+A diagnostic build also compared both island passes against the game's original instructions on copies of the same live inputs. Across 25 paired samples, each with 180,002 objects and 333 dynamic bodies, there were no differences in the checked body fields, dynamic counts or parent links. The release contains no diagnostic code.
+
+The native tests compare the original game routines with the new code on 28 large lists, including the threshold, fixed objects only, all dynamic objects, mixed bodies and 63 or 64 moving bodies per range. Four threads process uneven ranges. Counts, complete body records and the parent links must match byte for byte.
+
+### Version 0.4.0
 
 The new scan matched the original callback order in 5,130 cases covering empty lists through 512 bodies, forced updates, changing modes, list growth, shrinkage and replacement. On a synthetic shuffled list of 262,144 mostly inactive bodies, one system measured 6.44 ns per body originally and 4.49 ns with prefetching. This isolates the scan and excludes the cost of updating the actual bounds.
 
@@ -58,7 +95,7 @@ At a fixed 20 FPS cap, the two isolated blocks matched in all 300 recorded sampl
 
 ### Multiplayer
 
-The new scan has no network protocol, authority, tick-rate or solver changes. The offline comparisons ran with Networking Fix and Multiplayer Sync installed. They cannot establish live host and guest synchronization. For a multiplayer comparison, use matching versions, physics settings and world mods. Watch the guest for corrections after collisions, after reconnecting and when a creation goes to sleep. A rollback changes the installed code. It cannot undo world changes saved during a test. Use a copy of the save for comparisons.
+Version 0.5.0 keeps the network protocol, authority, tick rate and solver from 0.4.0. The offline comparisons ran with Networking Fix and Multiplayer Sync installed. They cannot establish live host and guest synchronization. For a multiplayer comparison, use matching versions, physics settings and world mods. Watch the guest for corrections after collisions, after reconnecting and when a creation goes to sleep. A rollback changes the installed code. It cannot undo world changes saved during a test. Use a copy of the save for comparisons.
 
 ### Earlier results
 
@@ -66,9 +103,17 @@ Two runs per version on fresh copies of the same offline creative train scene av
 
 ### Reproducible checks
 
-The test harness uses the installed game's original instructions, the assembled replacement blocks and a native build of the same C scan. It checks all 19 edit boundaries, validates region fingerprints and verifies the activation and bounds callback targets. It compares one million cases for bounds, overlap decisions, new and cached transforms and maximum solver errors. The AVX/FMA test compares two million solver updates bit for bit, including returned residuals, impulses and velocities. It also checks callback order, body state and island parent links across different array lengths.
+The test harness uses the installed game's original instructions, the assembled replacement blocks and a native build of the C scans. It checks all 19 edit boundaries, validates region fingerprints and verifies the activation and bounds callback targets. It compares one million cases for bounds, overlap decisions, new and cached transforms and maximum solver errors. The AVX/FMA test compares two million solver updates bit for bit, including returned residuals, impulses and velocities. It also checks callback order, body state and island parent links across different array lengths.
 
 A synthetic test submits all 190 pairs of 20 bodies on a 5 by 4 grid to the game's tree walk. Each body contains 64 unit cubes. The original and patched searches emitted identical ordered lists of candidate pairs for separated, touching and overlapping arrangements. Another 10,000 walks start at varying depths in each tree and compare every pair in order. Search times exclude contact generation, solving and rendering. The harness reports individual timings as well. A single box check includes setup that the full walk shares across many boxes. Solver performance also depends on how many consecutive constraints share the same bodies.
+
+## Optional frame timing
+
+On an isolated test copy with `DevConsole` set to 1, append `tests/ticks.lua` once to `Data/Scripts/game/worlds/CreativeBaseWorld.lua`. Use a fresh copy of the same save for each run and leave the camera still. Record at least 1,200 ticks and save one log per run. The script below compares frame and tick counters from ticks 240 to 1,200. The log clock has one-second resolution. Keep the versions separate when averaging.
+
+```sh
+python patches/physics-performance/tests/rate.py first.log second.log
+```
 
 ## Optional motion comparison
 
@@ -90,5 +135,5 @@ Use Linux x86-64 with GCC, MinGW-w64, Python and filelock. Set `GAME` to your ga
 bash patches/physics-performance/runtime/build.sh
 python patches/physics-performance/tests/compare.py "$GAME/Release/ScrapMechanic.exe"
 python patches/physics-performance/tests/installer.py "$GAME"
-python Patch-Manager/build_patch_releases.py --patch physics-performance --version 0.4.0
+python Patch-Manager/build_patch_releases.py --patch physics-performance --version 0.5.0
 ```

@@ -66,6 +66,14 @@ with tempfile.TemporaryDirectory() as folder:
                     assert original == callback == 0xcab9e0
                     assert symbols["update_address"] - symbols["update_code"] == 12
                     assert code[10:22] == bytes.fromhex("48b8") + bytes(8) + bytes.fromhex("ffd0")
+                if name == "islands":
+                    assert symbols["islands_address"] - symbols["islands_code"] == 5
+                    assert code[:13] == bytes.fromhex("4889f948b8") + bytes(8)
+                    assert code[13:19] == bytes.fromhex("ffd089c2eb35")
+                    assert len(code) == 19 + 0x35
+                if name == "scatter":
+                    assert symbols["scatter_address"] - symbols["scatter_code"] == 2
+                    assert code == bytes.fromhex("48b8") + bytes(8) + bytes.fromhex("ffe0")
                 if name == "workers":
                     # Replace only the indirect processor count call with mov eax, 8 and a nop.
                     assert routine[start:start+2] == b"\xff\x15"
@@ -84,7 +92,6 @@ with tempfile.TemporaryDirectory() as folder:
                 (tmp / "children.bin").write_bytes(routine[0x6ee:0xd2f])
             if base == 0xd4b9b0:
                 (tmp / "old_scatter.bin").write_bytes(routine[:0xdd])
-                (tmp / "new_scatter.bin").write_bytes(patched[:0xdd])
             if base in (0xcee2a0, 0xcee880):
                 (tmp / f"old_{base:x}.bin").write_bytes(routine)
                 (tmp / f"new_{base:x}.bin").write_bytes(patched)
@@ -92,5 +99,5 @@ with tempfile.TemporaryDirectory() as folder:
     assert len(checked) == len(edits)
     print(f"Checked {len(checked)} edit sites in {len(REGIONS)} original code regions.", flush=True)
     run("gcc", "-O2", "-Wall", "-Wextra", "-Werror", tests / "compare.c", tests / "compare.S",
-        "-o", "compare", "-lm")
+        "-o", "compare", "-lm", "-pthread")
     run("./compare")

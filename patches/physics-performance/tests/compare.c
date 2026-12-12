@@ -61,6 +61,7 @@ static Bodies bodies[COUNT];
 static double now(void);
 static int order(const void *, const void *);
 #include "solver.h"
+#include "parallel.h"
 
 static void compare(int n)
 {
@@ -120,6 +121,7 @@ int main(void)
     check_lists();
     check_updates();
     check_scatter();
+    check_parallel();
     if (__builtin_cpu_supports("avx") && __builtin_cpu_supports("fma")) {
         for (int i = 0; i < 250000; i++)
             check_solver(i);

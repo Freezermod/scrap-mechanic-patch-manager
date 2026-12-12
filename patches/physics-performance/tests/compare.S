@@ -222,7 +222,16 @@ residual new_max, residual_code.bin
     ret
 .endm
 islands old_islands, 0xd4bab2.bin
-islands new_islands, islands_code.bin
+/* Supply the same shadow space and stack alignment as the game. */
+.global new_islands
+new_islands:
+    sub rsp, 40
+    .incbin "islands_code.bin",0,3
+    lea rax,[rip+prepare_islands]
+    .incbin "islands_code.bin",13
+    mov eax,edx
+    add rsp,40
+    ret
 
 /* Relocate the unchanged game visitor to an ordered recorder. */
 .macro activation name, file, offset
@@ -246,7 +255,10 @@ islands new_islands, islands_code.bin
 activation old_activation, 0xcf89f1.bin, 0x39
 activation new_activation, activation_code.bin, 0x3c
 routine old_scatter
-routine new_scatter
+.global new_scatter
+new_scatter:
+    lea rax,[rip+scatter_islands]
+    .incbin "scatter_code.bin",10
 
 .text
 /* Invoke both loop bodies with a test callback in place of the game's

@@ -3,10 +3,11 @@
 #include <stdint.h>
 #include <string.h>
 #include "bodies.h"
+#include "islands.h"
 
 #define BLOCK(name) extern const BYTE name##_code[], name##_end[]
 BLOCK(update);
-extern const BYTE update_address[];
+extern const BYTE update_address[], islands_address[], scatter_address[];
 BLOCK(tree);
 BLOCK(workers);
 BLOCK(expand);
@@ -23,7 +24,10 @@ typedef struct {
     DWORD rva, size, fingerprint;
 } Region;
 
+// Only the existing scheduler entry is checked without being modified.
+enum { SCHEDULER_RVA = 0xca2210 };
 static const Region regions[] = {
+    {0xca2210, 0x27, 0x08d5d094},
     {0xcab960, 0x7b, 0xe6f221fb},
     {0x7ac010, 0x3fb, 0x022d6c5d},
     {0xcc9b00, 0x1fc9, 0xf439d55e},
@@ -55,7 +59,7 @@ static const Edit edits[] = {
     EDIT(residual, 0xcf2c7b, 33),
     EDIT(residual, 0xcf2d3c, 33),
     EDIT(residual, 0xcf2dfa, 33),
-    EDIT(scatter, 0xd4b9e0, 0x9c),
+    EDIT(scatter, 0xd4b9b0, 0xc),
     EDIT(islands, 0xd4bab2, 0x48),
     EDIT(activation, 0xcf89f1, 0x48),
     EDIT(limits, 0xcee315, 0xdf),
@@ -109,7 +113,11 @@ static void install(BYTE *game)
         if (length != edit->size && !(edit->rva == 0xcf2bf5 && length == 33)) return;
     }
 
-    if ((uintptr_t)update_address - (uintptr_t)update_code != 12) return;
+    if ((uintptr_t)update_address - (uintptr_t)update_code != 12 ||
+        (uintptr_t)islands_address - (uintptr_t)islands_code != 5 ||
+        (uintptr_t)scatter_address - (uintptr_t)scatter_code != 2) return;
+    if (!GetEnvironmentVariableW(L"SM_PHYSICS_SERIAL_ISLANDS", NULL, 0))
+        parallel_for = (ParallelFor)(game + SCHEDULER_RVA);
     // Some routines share a page. Restore protections in reverse order, also
     // when any request fails before the first write.
     const BOOL cap_workers = use_physical_cores();
@@ -117,11 +125,15 @@ static void install(BYTE *game)
     size_t protected = 0;
     while (protected < ARRAYSIZE(regions)) {
         const Region *r = &regions[protected];
+        if (r->rva == SCHEDULER_RVA) {
+            ++protected;
+            continue;
+        }
         if (!VirtualProtect(game + r->rva, r->size, PAGE_EXECUTE_READWRITE,
                             &previous[protected])) goto restore;
         ++protected;
     }
-    // The new scan calls into this module. Keep it loaded until process exit.
+    // The scans call into this module. Keep it loaded until process exit.
     HMODULE pinned;
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
                             (LPCWSTR)update_code, &pinned)) goto restore;
@@ -130,10 +142,21 @@ static void install(BYTE *game)
         size_t length = (uintptr_t)edit->end - (uintptr_t)edit->start;
         if (edit->start == workers_code && !cap_workers) continue;
         memcpy(game + edit->rva, edit->start, length);
+        uintptr_t target = 0;
+        const BYTE *slot = NULL;
         if (edit->start == update_code) {
-            uintptr_t address = (uintptr_t)update_bounds;
-            size_t offset = (uintptr_t)update_address - (uintptr_t)update_code;
-            memcpy(game + edit->rva + offset, &address, sizeof address);
+            target = (uintptr_t)update_bounds;
+            slot = update_address;
+        } else if (edit->start == islands_code) {
+            target = (uintptr_t)prepare_islands;
+            slot = islands_address;
+        } else if (edit->start == scatter_code) {
+            target = (uintptr_t)scatter_islands;
+            slot = scatter_address;
+        }
+        if (slot) {
+            size_t offset = (uintptr_t)slot - (uintptr_t)edit->start;
+            memcpy(game + edit->rva + offset, &target, sizeof target);
         }
         // One COMISS uses an extended XMM register and occupies an extra byte.
         if (length < edit->size) game[edit->rva + length] = 0x90;
@@ -142,6 +165,7 @@ static void install(BYTE *game)
 restore:
     while (protected) {
         const Region *r = &regions[--protected];
+        if (r->rva == SCHEDULER_RVA) continue;
         DWORD unused;
         VirtualProtect(game + r->rva, r->size, previous[protected], &unused);
     }

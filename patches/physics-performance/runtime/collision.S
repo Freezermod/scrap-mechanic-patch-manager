@@ -1,5 +1,5 @@
 /* 0.7.3.776, x86-64. Each block runs in its existing frame. All local
- * branches resolve at assembly time. Only the bounds scan calls back into the DLL. */
+ * branches resolve at assembly time. Scan helpers live in the pinned DLL. */
 .intel_syntax noprefix
 .text
 
@@ -240,34 +240,23 @@ residual_code:
 .Lresidual_end:
 residual_end:
 
-/* Hide scattered loads during the island initialization pass. The extra
- * pointer read is bounded by the current array count, including the tail. */
-.global islands_code, islands_end
+/* The island setup loop has a Win64 frame and shadow space. Return
+ * the count in EDX for the original union-find initialization. */
+.global islands_code, islands_end, islands_address
 islands_code:
-    mov r9, [rdi+0x18]
-    lea eax, [r8+80]
-    cmp eax, [rdi+12]
-    jae .Ltail
-    mov rax, [r9+rax*8]
-    prefetcht0 [rax+0xe8]
-.Ltail:
-    mov rcx, [r9+r8*8]
-    sub rcx, -128
-    test byte ptr [rcx-128+0xe8], 3
-    jnz .Lfixed
-    mov [rcx-128+0xec], edx
-    inc edx
-.Lfixed:
-    inc r8d
-    mov dword ptr [rcx-128+0xf0], -1
-    mov dword ptr [rcx-128+0x130], 0x3f800000
-    cmp r8d, [rdi+12]
-    jl islands_code
+    mov rcx, rdi
+    .byte 0x48,0xb8
+islands_address:
+    .quad 0
+    call rax
+    mov edx, eax
+    jmp .Linitialized
     .org islands_code+0x48, 0x90
+.Linitialized:
 islands_end:
 
-/* Activation scan. Preserve the original call target, all predicates
- * and the visitor order. An inactive tail still needs no lookahead. */
+/* Kinematic flag first. Most objects fail it, avoiding a separate
+ * cache line for the type. Preserve all three tests and callback order. */
 .global activation_code, activation_end
 activation_code:
     mov rax, [rsi+0x18]
@@ -275,14 +264,14 @@ activation_code:
     cmp edi, [rsi+12]
     jae .Lcurrent
     mov rdi, [rax+rdi*8]
-    prefetcht0 [rdi+0x118]
+    prefetcht0 [rdi+0xe8]
 .Lcurrent:
     mov rcx, [rax+rbx*8]
-    test byte ptr [rcx+0x118], 2
+    test byte ptr [rcx+0xe8], 2
     jz .Lnext
     cmp dword ptr [rcx+0xf8], 2
     je .Lnext
-    test byte ptr [rcx+0xe8], 2
+    test byte ptr [rcx+0x118], 2
     jz .Lnext
     movaps xmm1, xmm6
     .org activation_code+0x3b, 0x90
@@ -377,48 +366,13 @@ contact_code:
     .org contact_code+0xae, 0x90
 contact_end:
 
-/* Scatter island indices back to bodies. R11 is the body index, R9
- * counts only dynamic bodies. Follow the same parent -> grandparent
- * links and shorten the path in the same order as the game. */
-.global scatter_code, scatter_end
+/* Tail call at function entry, before any registers have been saved. */
+.global scatter_code, scatter_end, scatter_address
 scatter_code:
-    mov rax, [rbp+0x18]
-    lea edx, [r11+80]
-    cmp edx, [rbp+12]
-    jae .Lscatter_tail
-    mov rdx, [rax+rdx*8]
-    prefetcht0 [rdx+0xe8]
-.Lscatter_tail:
-    mov r10, [rax+r11*8]
-    test byte ptr [r10+0xe8], 3
-    jnz .Lstatic_body
-    mov rax, [rbx+0x18]
-    mov edx, r9d
-.Lfind:
-    movsxd rcx, dword ptr [rax+rdx*8]
-    cmp ecx, edx
-    je .Lfound
-    mov ecx, [rax+rcx*8]
-    mov [rax+rdx*8], ecx
-    mov edx, ecx
-    jmp .Lfind
-.Lfound:
-    mov [r10+0xec], edx
-    mov [rax+r9*8+4], r11d
-    inc r9d
-    mov eax, -1
-    jmp .Lassign
-.Lstatic_body:
-    mov dword ptr [r10+0xec], -1
-    mov eax, -2
-.Lassign:
-    mov [r10+0xf0], eax
-    inc r11d
-    cmp r11d, [rbp+12]
-    jl scatter_code
-    jmp .Lscatter_done
-    .org scatter_code+0x9c, 0x90
-.Lscatter_done:
+    .byte 0x48,0xb8
+scatter_address:
+    .quad 0
+    jmp rax
 scatter_end:
 
 /* A pair that passed the bounds check expands to four or two child

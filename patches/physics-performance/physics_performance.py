@@ -13,6 +13,7 @@ from filelock import FileLock, Timeout
 MODULE = "PhysicsPerformance.dll"
 LOADER_HASH = "ed379e2fe4063a2e183a6240534e684e0fa942cba061783c77be8599f5b03e64"
 REGIONS = (
+    (0xca1610, 0x27, "b2bf3cf46a789252b02ae29bc88241f0153e0fbf0b3c019b5c1a4b35fc867bfe"),
     (0xcaad60, 0x7b, "c3d36ed77f982ddc1efb0356c82a2022d00ce9d0c2f6a5267686b5b94e0e1c33"),
     (0x7ab410, 0x3fb, "5590af382cf0810006bf975d5bd73eced3bb417957fde3b5afec76bf25da5414"),
     (0xcc8f00, 0x1fc9, "1294447220ad31cab4e6650bbdb2a2a02ac226ef93c1abd2c3f60b97ad3e0f10"),
