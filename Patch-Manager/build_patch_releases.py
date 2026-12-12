@@ -12,7 +12,7 @@ from patch_sources import BUNDLED, BUNDLED_VERSION, PROJECT, REPOSITORY, release
 OPTIONAL = {
     "gravity-tool": (
         "Gravity Tool",
-        "Move, rotate, snap and freeze creations. Enable Gravity Tool in the Creative world mod list.",
+        "Move, rotate, snap and freeze individual sections of a creation. Enable Gravity Tool in the Creative world mod list.",
         ("game", "user_data"), "gravity_tool.py",
     ),
     "renderer-performance": (

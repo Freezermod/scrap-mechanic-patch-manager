@@ -1,5 +1,5 @@
--- Run from the project root with lua patches/gravity-tool/tests/players.lua.
--- Exercise the real server callbacks with two simulated characters.
+-- Run from the project root with lua patches/gravity-tool/tests/gravity.lua.
+-- Exercise the real server callbacks with simulated characters and rigid bodies.
 local Vector = {}
 Vector.__index = Vector
 local function vec(x,y,z) return setmetatable({x=x,y=y,z=z}, Vector) end
@@ -46,6 +46,22 @@ sm = {
         end
     }
 }
+function Vector:cross(b) return vec(self.y*b.z-self.z*b.y, self.z*b.x-self.x*b.z, self.x*b.y-self.y*b.x) end
+function Vector.__div(a,n) return a*(1/n) end
+local Q = {}
+function sm.quat.new(x,y,z,w) return setmetatable({x=x,y=y,z=z,w=w},Q) end
+function sm.quat.angleAxis(angle,axis)
+    local v = axis*math.sin(angle/2)
+    return sm.quat.new(v.x,v.y,v.z,math.cos(angle/2))
+end
+function Q.__mul(q,p)
+    local v = vec(q.x,q.y,q.z)
+    if getmetatable(p)==Vector then return p + v:cross(p*q.w+v:cross(p))*2 end
+    local u = vec(p.x,p.y,p.z)
+    local t = u*q.w + v*p.w + v:cross(u)
+    return sm.quat.new(t.x,t.y,t.z,q.w*p.w-v:dot(u))
+end
+math.atan2 = math.atan2 or math.atan
 local original = dofile
 dofile = noop
 original("patches/gravity-tool/game-mod/Scripts/GravityTool.lua")
@@ -98,3 +114,67 @@ target.gone = true
 t:server_onFixedUpdate(0.025)
 assert(not t.grab and impulses==1)
 print("Player grabs, impulse limits, escape, invalid targets and timeout passed")
+
+local function body(id,z)
+    return {
+        id=id,worldRotation=sm.quat.new(0,0,0,1),
+        isDynamic=function() return true end, isOnLift=noop, isLiftable=function() return true end,
+        getMass=function() return 10 end,
+        getCenterOfMassPosition=function() return vec(100,0,z) end,
+        getVelocity=function() return vec(0,0,0) end, getAngularVelocity=function() return vec(0,0,0) end,
+        getLocalAabb=function() return vec(0,0,0),vec(10,2,2) end,
+        getCreationId=function() return 42 end,
+        getCreationBodies=function() error("A grab must never drive the whole train") end
+    }
+end
+local base,arm = body(1,0),body(2,1)
+local joint = {
+    worldPosition=vec(99,0,0.5),
+    getWorldRotation=function() return base.worldRotation end,
+    getShapeA=function() return {body=base} end,
+    getShapeB=function() return {body=arm} end,
+    getType=function() return "bearing" end
+}
+function base:getCreationJoints() return {joint} end
+arm.getCreationJoints=base.getCreationJoints
+local hit = base
+function sm.physics.raycast(a,b,c)
+    assert((b-a):length()>100 and c==owner.character)
+    return true, {type="body",pointWorld=hit:getCenterOfMassPosition(),getBody=function() return hit end}
+end
+local function record(b,impulse)
+    assert(impulse:length()<43)
+    b.impulse=impulse
+end
+sm.physics.applyImpulse=record
+sm.physics.applyTorque=noop
+grab.action="grab"
+local freeze = {action="freeze"}
+local aim = {action="aim", x=0,y=0,z=0,dx=0,dy=1,dz=0,qx=0,qy=0,qz=0,qw=1,depth=-1}
+t:sv_action(grab,owner)
+t:sv_action(aim,owner)
+assert(t.grab.distance<92)
+t:server_onFixedUpdate(0.025)
+assert(t.grab and base.impulse and not arm.impulse)
+t:sv_action(freeze,owner)
+assert(t.count==1 and t.pins[base.id])
+hit=arm
+t:sv_action(grab,owner)
+assert(t.grab.link.kind=="bearing" and t.pins[base.id])
+t:sv_action(aim,owner)
+t:server_onFixedUpdate(0.025)
+assert(arm.impulse.y>0 and t.count==1)
+t:sv_action(freeze,owner)
+assert(t.count==2 and t.pins[base.id] and t.pins[arm.id])
+joint.getType=function() return "piston" end
+t:sv_action(grab,owner)
+assert(t.count==1 and t.pins[base.id] and not t.pins[arm.id])
+t:sv_action(aim,owner)
+t:server_onFixedUpdate(0.025)
+assert(arm.impulse.x==0 and arm.impulse.y==0)
+t:sv_action({action="drop"},owner)
+assert(t.count==1 and not t.grab)
+base.gone=true
+t:server_onFixedUpdate(0.025)
+assert(t.count==0)
+print("Long reach, isolated impulses, independent freezes, bearing and piston checks passed")

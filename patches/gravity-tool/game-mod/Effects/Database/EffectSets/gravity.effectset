@@ -1,0 +1,15 @@
+{
+    "GravityTool - Ribbon": {
+        "parameterList": {
+            "minColor": [0.0, 0.08, 1.0, 0.0],
+            "maxColor": [0.55, 1.0, 1.0, 1.0]
+        },
+        "effectList": [
+            {
+                "type": "renderable",
+                "name": "$CONTENT_DATA/Effects/Beam.rend",
+                "parameters": ["minColor", "maxColor"]
+            }
+        ]
+    }
+}

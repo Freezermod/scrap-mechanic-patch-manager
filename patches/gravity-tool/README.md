@@ -1,6 +1,8 @@
 # Gravity Tool
 
-Move loose creations and other players in Scrap Mechanic Creative. The tool holds the point you clicked and keeps the creation's orientation until you rotate it. A short spring response gives the object weight. The beam bends toward the cursor while the grabbed point catches up.
+Grab a movable part of a creation or carry another player in Scrap Mechanic Creative. All blocks welded together into one rigid body move as a unit. You can freeze one side of a bearing, then grab the other side and swing it around the joint.
+
+The tool holds the point you clicked. A short spring response gives the object weight, and a curved beam follows the grabbed point as it catches up with your aim. The beam uses the game's Hologram shader.
 
 ![Original three-jaw Gravity Tool with a cyan field lens](art/preview.png)
 
@@ -19,22 +21,23 @@ Install the same version on each PC for multiplayer. The native input helper tar
 
 ## Controls
 
-| Input | While holding a creation |
+| Input | While holding a body |
 | --- | --- |
 | Hold left click | Grab the point under the crosshair. Release to drop. |
-| Scroll up or down | Push away or pull closer in half-metre steps. Alt + scroll keeps camera zoom. |
+| Scroll up or down | Push away or pull closer by 0.5 m up close or about 10% per step beyond 5 m. Alt + scroll keeps camera zoom. |
 | Hold E and move the mouse | Rotate around the grabbed point. Release E to resume looking around. |
 | Hold Shift with E | Snap rotation to 45° steps. |
 | Right click | Freeze at the current pose and disconnect the beam, even if left click is still down. |
-| Grab a frozen creation again | Unfreeze immediately. Release left click to drop it. |
+| Grab a frozen body again | Unfreeze only that body. Release left click to drop it. |
 
-R has no Gravity Tool action. The stock E Use prompt may still appear over a switch during a grab. Release the creation before using the switch. While carrying another player, release left click or right-click to let them go. They can crouch or press Space to break free. Players cannot be rotated or frozen. A seated, downed, tumbling or crouching player cannot be picked up.
+R has no Gravity Tool action. The stock E Use prompt may still appear over a switch during a grab. Release the body before using the switch. While carrying another player, release left click or right-click to let them go. They can crouch or press Space to break free. Players cannot be rotated or frozen. A seated, downed, tumbling or crouching player cannot be picked up.
 
-## Limits
+## Reach and joints
 
-- Reach is 30 metres. Detach creations from terrain and remove the lift before grabbing them.
-- The host steers the original bodies with impulses and torque. Joints and collisions stay active. Uneven loads and impacts can cause some movement.
-- Each tool can hold up to 16 frozen creations, each with up to 256 bodies. A freeze is a temporary physical hold. Re-grab with the same tool to release it. Freezes end when the tool is destroyed or the world closes. A change to mass or creation ID can release a hold.
+- The host checks the first collision along a 16,384 m ray. Only objects loaded by the game can be hit. Remove the lift before grabbing a body.
+- Right-click to freeze a body, then use the same tool to grab its neighbour. For a bearing, drag the free end around the pivot or hold E to rotate around its axis. Shift snaps the rotation you add with E in 45° steps. For a piston, pull along its axis. The piston motor and travel limits still apply.
+- The tool checks for a direct bearing or piston connection to a body you froze when you start a grab. The game's physics handle the rest of the creation. Other sections can still move as the joints transmit forces.
+- Each tool can hold up to 16 frozen bodies. A freeze is a temporary physical hold, so heavy loads and impacts can shift it. Re-grab with the same tool to release it. A mass change can break a hold. Freezes end when the tool is destroyed or the world closes.
 - The installer never edits a save. Remove the tool from your hotbar and deselect the world mod before uninstalling it.
 
-The [model and textures](art/README.md) are original. See the [player callback test](tests/players.lua) for reproducible checks using simulated characters.
+The [model and textures](art/README.md) are original. Run [the callback tests](tests/gravity.lua) from the repository root with `lua patches/gravity-tool/tests/gravity.lua` to check player grabs, long reach and joint handling with simulated characters and bodies.

@@ -3,7 +3,9 @@ GravityTool = class()
 
 local vec, axis = sm.vec3.new, sm.quat.angleAxis
 local UP, RIGHT = vec(0,0,1), vec(1,0,0)
-local RANGE = 30
+-- A physics ray needs a finite endpoint. Trace past the loaded world,
+-- then let the first actual collision on the host determine reach.
+local RANGE = 16384
 local function conjugate(q)
     return sm.quat.new(-q.x, -q.y, -q.z, q.w)
 end
@@ -69,20 +71,32 @@ function GravityTool.cl_beam(self, data)
     if data.body or data.playerTarget then self.beam = data end
 end
 
-local function line(self, i, a, b, width, color)
+-- Project a textured ribbon across the view like the Connect Tool's
+-- wires. The Hologram material provides transparency and scene depth.
+local function ribbon(self, i, a, b, camera, width)
     local e = self.lines[i]
     if not e then
-        e = sm.effect.createEffect("ShapeRenderable")
-        e:setParameter("uuid", sm.uuid.new("073f92af-f37e-4aff-96b3-d66284d5081c"))
-        e:setParameter("color", sm.color.new(color))
+        e = sm.effect.createEffect("GravityTool - Ribbon")
+        e:setParameter("minColor", sm.color.new(0.0, 0.02, 0.3, 0.0))
+        e:setParameter("maxColor", sm.color.new(0.03, 0.55, 1.0, 0.75))
         self.lines[i] = e
     end
     local delta = b - a
     local size = delta:length()
     if size < 0.0001 then e:stop(); return end
-    e:setPosition((a + b) * 0.5)
-    e:setScale(vec(width, width, size))
-    e:setRotation(sm.vec3.getRotation(UP, delta / size))
+    local mid = (a+b)*0.5
+    local toward = camera - mid
+    local tangent = delta / size
+    local side = tangent:cross(toward)
+    local rot = sm.vec3.getRotation(UP, tangent)
+    if side:length() > 0.0001 then
+        local initial = rot * RIGHT
+        if initial:dot(side) < 0 then side = side * -1 end
+        rot = sm.vec3.getRotation(initial, side:normalize()) * rot
+    end
+    e:setPosition(mid)
+    e:setRotation(rot)
+    e:setScale(vec(width, 1, size * 1.015))
     if not e:isPlaying() then e:start() end
 end
 
@@ -99,10 +113,6 @@ local function emitter(tool)
         return camera + (forward + (right*x + up*y)*scale) * 0.68
     end
     return tool:getTpBonePos("jnt_fertilizer") + tool:getDirection()*0.14 + UP*0.04
-end
-
-local function curve(a, b, bend, t)
-    return a + (b-a)*t + bend*(4*t*(1-t))
 end
 
 function GravityTool.cl_drawBeam(self, dt)
@@ -123,7 +133,10 @@ function GravityTool.cl_drawBeam(self, dt)
     local start = emitter(self.tool)
     local span = finish - start
     local length = span:length()
-    if length < 0.01 then return end
+    if length < 0.01 then
+        for _, e in ipairs(self.lines or {}) do e:stop() end
+        return
+    end
     local direction = span / length
     local aim = self.tool:getDirection()
     if self.tool:isLocal() then aim = self.hold and self.hold.direction or sm.localPlayer.getDirection() end
@@ -138,15 +151,22 @@ function GravityTool.cl_drawBeam(self, dt)
     beam.bend = sm.vec3.lerp(beam.bend or vec(0,0,0), bend, 1 - math.exp(-25*dt))
     beam.t = ((beam.t or 0) + dt*1.6) % 1
     self.lines = self.lines or {}
+    local camera = sm.camera.getPosition()
+    -- Space samples geometrically in depth. Uniform world steps put most
+    -- of a distant beam into its first screen segment and create a kink.
+    local near = math.max(0.5, (start-camera):length())
+    local ratio = math.max(1, (finish-camera):length()/near)
     local prev = start
-    for i = 1, 10 do
-        local p = curve(start, finish, beam.bend, i/10)
-        line(self, i, prev, p, 0.021, "23e8ffff")
+    for i = 1, 16 do
+        local u = i / 16
+        local t = ratio > 1.001 and (ratio^u - 1) / (ratio - 1) or u
+        local weight = 4*t*(1-t) / (1 + t*(ratio-1))
+        local p = start + span*t + beam.bend*(weight * 1.45)
+        local width = math.max(0.032, ((p+prev)*0.5-camera):length() * 0.011)
+        local pulse = math.exp(-((beam.t - u)*10)^2)
+        ribbon(self, i, prev, p, camera, width * (1 + 0.4*pulse))
         prev = p
     end
-    local pulse = curve(start, finish, beam.bend, beam.t)
-    line(self, 11, pulse - direction*0.045, pulse + direction*0.045, 0.035, "c0ffffff")
-    line(self, 12, finish - UP*0.035, finish + UP*0.035, 0.07, "90ffffff")
 end
 
 -- A grab is tied to the point under the cursor. Store its offset in the
@@ -162,6 +182,15 @@ end
 
 local function clamp(n, low, high)
     return math.max(low, math.min(high, n))
+end
+
+-- Fine steps close to the player, geometric steps for distant objects.
+-- Use the same reversible scale on both peers, including multi-notch events.
+local function adjustDistance(distance, steps)
+    if steps == 0 then return clamp(distance, 1.5, RANGE) end
+    local unit = math.min(distance, 5) * 2 + math.log(math.max(1, distance / 5)) / math.log(1.1)
+    unit = unit + steps
+    return clamp(unit <= 10 and unit * 0.5 or 5 * 1.1^(unit - 10), 1.5, RANGE)
 end
 
 local function beginRotation(h)
@@ -194,7 +223,7 @@ end
 local function updateRotation(h)
     local dx, dy = sm.localPlayer.getMouseDelta()
     h.yaw = h.yaw - dx
-    h.pitch = h.pitch + dy
+    h.pitch = h.pitch - dy
     local yaw, pitch, base, right = h.yaw, h.pitch, h.base, h.right
     if h.shift then
         yaw, pitch = snapAngle(yaw), snapAngle(pitch)
@@ -260,7 +289,7 @@ function GravityTool.client_onEquippedUpdate(self, primary, secondary)
             self.hold = {player = true, rotation = sm.quat.identity(), nextUpdate = 0}
             self.network:sendToServer("sv_action", rayMessage("player"))
         else
-            sm.gui.displayAlertText("Aim at a loose creation or another player", 1)
+            sm.gui.displayAlertText("Aim at a movable body or another player", 1)
         end
     end
     local h = self.hold
@@ -281,7 +310,7 @@ function GravityTool.client_onEquippedUpdate(self, primary, secondary)
                 msg.depth = h.depth or 0
                 h.depth = 0
                 if self.beam then
-                    self.beam.distance = clamp(self.beam.distance + msg.depth * 0.5, 1.5, RANGE)
+                    self.beam.distance = adjustDistance(self.beam.distance, msg.depth)
                 end
                 self.network:sendToServer("sv_action", msg)
             end
@@ -292,8 +321,8 @@ function GravityTool.client_onEquippedUpdate(self, primary, secondary)
     return true, true
 end
 
--- Server. Apply impulses at each body's centre of mass. Drive every body of
--- an assembly towards its original pose relative to the selected point.
+-- The ray hit identifies a single rigid body. Bearings, pistons and
+-- suspension transmit forces through the game's own solver.
 local function limited(v, max)
     local length = v:length()
     if length > max then return v * (max / length) end
@@ -304,19 +333,20 @@ local function movable(body)
     return sm.exists(body) and body:isDynamic() and not body:isOnLift() and body:isLiftable()
 end
 
-local function member(body, pivot, inverse)
+local function heldBody(body, pivot)
     local lo, hi = body:getLocalAabb()
     local s = (hi - lo) * 0.25
     local x, y, z = s.x*s.x, s.y*s.y, s.z*s.z
-    return {body = body, offset = inverse * (body:getCenterOfMassPosition() - pivot),
-        relative = inverse * body.worldRotation, size = vec(y+z,x+z,x+y) / 12,
+    return {body = body, offset = conjugate(body.worldRotation) * (pivot - body:getCenterOfMassPosition()),
+        size = vec(y+z,x+z,x+y) / 12,
         mass = body:getMass()}
 end
 
 local function steer(part, pos, rotation, gravity)
     local b = part.body
     local delta = pos - b:getCenterOfMassPosition()
-    if delta:length() > 45 then return false end
+    -- Looking around at long range can move the target hundreds of metres
+    -- in a tick. Limit acceleration and speed, not the tracking error.
     local linear = limited(delta * 10, 24) - b:getVelocity()
     sm.physics.applyImpulse(b, (limited(linear * 0.43, 4) + gravity) * part.mass, true)
     local inv = conjugate(b.worldRotation)
@@ -369,6 +399,45 @@ function GravityTool.sv_escape(self, _, player)
     end
 end
 
+-- A body with a pinned neighbour has fewer degrees of freedom. Find the
+-- direct link once on pickup. Body:getJoints() only lists the A side.
+local function pinnedLink(self, body, point)
+    if self.count == 0 then return end
+    for _, joint in ipairs(body:getCreationJoints()) do
+        local a, b = joint:getShapeA(), joint:getShapeB()
+        if a and b and sm.exists(a) and sm.exists(b) then
+            local other = a.body == body and b.body or (b.body == body and a.body)
+            local pin = other and self.pins[other.id]
+            local kind = joint:getType()
+            if pin and (kind == "bearing" or kind == "piston") then
+                return {joint=joint, pin=pin, kind=kind, normal=joint:getWorldRotation()*UP,
+                    anchor=joint.worldPosition, point=point, rotation=body.worldRotation,
+                    center=body:getCenterOfMassPosition()}
+            end
+        end
+    end
+end
+
+local function hingedPose(h)
+    local link = h.link
+    local n = link.normal
+    -- Discard the swing around blocked axes. Keep the twist around the
+    -- bearing, plus the signed angle swept by dragging its free end.
+    local delta = h.rotation * conjugate(link.rotation)
+    local sine = vec(delta.x,delta.y,delta.z):dot(n)
+    local angle = 0
+    if sine*sine + delta.w*delta.w > 1e-6 then
+        angle = 2 * math.atan2(sine, delta.w)
+    end
+    local a, b = link.point - link.anchor, h.position - link.anchor
+    a, b = a - n*a:dot(n), b - n*b:dot(n)
+    if a:length() > 0.05 and b:length() > 0.05 then
+        angle = angle + math.atan2(n:dot(a:cross(b)), a:dot(b))
+    end
+    local turn = axis(angle, n)
+    return link.anchor + turn * (link.center - link.anchor), turn * link.rotation
+end
+
 function GravityTool.sv_action(self, msg, player)
     if player ~= self.tool:getOwner() or type(msg) ~= "table" then return end
     local h = self.grab
@@ -378,19 +447,16 @@ function GravityTool.sv_action(self, msg, player)
     if msg.action == "freeze" then
         if not h or h.playerTarget then self:sv_end(); return end
         if self.count >= 16 then
-            self:sv_end("Grab and release a frozen creation first")
+            self:sv_end("Grab and release a frozen body first")
             return
         end
         -- Freeze what is visible now, even half way through a fast drag.
-        for _, part in ipairs(h.parts) do
-            local b = part.body
-            if not movable(b) or b:getCreationId() ~= h.id then self:sv_end("Released"); return end
-            part.offset = b:getCenterOfMassPosition()
-            part.relative = b.worldRotation
-        end
-        h.position, h.rotation = vec(0,0,0), sm.quat.identity()
-        h.character = nil
-        self.pins[h.id] = h
+        local body = h.part.body
+        if not movable(body) or body:getMass() ~= h.part.mass then self:sv_end("Released"); return end
+        h.position, h.rotation = body:getCenterOfMassPosition(), body.worldRotation
+        h.part.offset = vec(0,0,0)
+        h.character, h.link = nil, nil
+        self.pins[body.id] = h
         self.count = self.count + 1
         self:sv_end("Frozen")
         return
@@ -409,7 +475,7 @@ function GravityTool.sv_action(self, msg, player)
         local n = math.sqrt(len)
         h.rotation = sm.quat.new(msg.qx/n,msg.qy/n,msg.qz/n,msg.qw/n)
         h.tick = sm.game.getCurrentTick()
-        h.distance = clamp(h.distance + msg.depth * 0.5, 1.5, RANGE)
+        h.distance = adjustDistance(h.distance, msg.depth)
         h.position = origin + direction * h.distance
         return
     end
@@ -430,44 +496,50 @@ function GravityTool.sv_action(self, msg, player)
         self.network:sendToClient(target:getPlayer(), "cl_notice", {text="Gravity Tool • Crouch to break free"})
         return
     end
-    if not hit or result.type ~= "body" then self:sv_end("Aim at a loose creation"); return end
+    if not hit or result.type ~= "body" then self:sv_end("Aim at a movable body"); return end
     local body = result:getBody()
-    local id = body:getCreationId()
-    local bodies = body:getCreationBodies()
-    if #bodies > 256 then self:sv_end("Creation too large"); return end
-    local pivot = result.pointWorld
-    local inverse = conjugate(body.worldRotation)
-    local parts = {}
-    for _, b in ipairs(bodies) do
-        if not movable(b) then self:sv_end("Remove the lift or detach from the ground first"); return end
-        parts[#parts+1] = member(b, pivot, inverse)
-    end
-    if self.pins[id] then
-        self.pins[id] = nil
+    if not movable(body) then self:sv_end("Aim at a movable body off the lift"); return end
+    if self.pins[body.id] then
+        self.pins[body.id] = nil
         self.count = self.count - 1
     end
-    self.grab = {parts=parts, id=id, tick=sm.game.getCurrentTick(), character=char,
+    local pivot = result.pointWorld
+    self.grab = {part=heldBody(body,pivot), link=pinnedLink(self,body,pivot),
+        tick=sm.game.getCurrentTick(), character=char,
         distance=(pivot-origin):length(), position=pivot, rotation=body.worldRotation}
-    self.network:sendToClients("cl_beam", {body=body, distance=self.grab.distance, offset=inverse*(pivot-body:getCenterOfMassPosition())})
+    self.network:sendToClients("cl_beam", {body=body, distance=self.grab.distance, offset=self.grab.part.offset})
 end
 
-local function drive(h, gravity)
+local function drive(h, gravity, pins)
     if h.playerTarget then
         local target = h.playerTarget
         if not freePlayer(target, h.character) then return false end
         local delta = h.position - h.offset - target.worldPosition
-        if delta:length() > 12 then return false end
         local velocity = limited(delta * 8, 12)
         local impulse = limited((velocity - target:getVelocity()) * 0.40, 2.5) + gravity
         sm.physics.applyImpulse(target, impulse * target:getMass(), true)
         return true
     end
-    for _, part in ipairs(h.parts) do
-        local b = part.body
-        if not movable(b) or b:getCreationId() ~= h.id or b:getMass() ~= part.mass then return false end
-        if not steer(part, h.position + h.rotation * part.offset, h.rotation * part.relative, gravity) then return false end
+    local part = h.part
+    if not movable(part.body) or part.body:getMass() ~= part.mass then return false end
+    local link = h.link
+    if link then
+        local base = link.pin.part.body
+        if not sm.exists(link.joint) or not sm.exists(base) or pins[base.id] ~= link.pin then
+            return false
+        end
+        if link.kind == "bearing" then
+            local pos, rot = hingedPose(h)
+            return steer(part, pos, rot, gravity)
+        end
+        -- A piston can only slide. Limit how far ahead we pull, so a
+        -- powered or fully extended piston does not lever its base loose.
+        local center = part.body:getCenterOfMassPosition()
+        local extension = (h.position - link.point + link.center - center):dot(link.normal)
+        local pos = center + link.normal * clamp(extension, -0.015, 0.015)
+        return steer(part, pos, link.rotation, gravity)
     end
-    return true
+    return steer(part, h.position - h.rotation * part.offset, h.rotation, gravity)
 end
 
 function GravityTool.server_onFixedUpdate(self, dt)
@@ -478,11 +550,11 @@ function GravityTool.server_onFixedUpdate(self, dt)
     if h and (sm.game.getCurrentTick() - h.tick > 20 or not sm.exists(h.character)
             or not owner or not sm.exists(owner) or owner.character ~= h.character
             or h.character:getLockingInteractable() or h.character:isDowned()
-            or (h.position - h.character.worldPosition):length() > RANGE+4 or not drive(h,gravity)) then
+            or (h.position - h.character.worldPosition):length() > RANGE+4 or not drive(h, gravity, self.pins)) then
         self:sv_end("Released")
     end
     for id, pin in pairs(self.pins) do
-        if not drive(pin, gravity) then
+        if not drive(pin, gravity, self.pins) then
             self.pins[id] = nil
             self.count = self.count - 1
         end

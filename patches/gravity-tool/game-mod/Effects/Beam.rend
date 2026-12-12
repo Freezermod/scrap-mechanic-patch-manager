@@ -1,0 +1,14 @@
+{
+    "lodList": [
+        {
+            "mesh": "$CONTENT_DATA/Effects/Beam.dae",
+            "includes": ["POSITION", "UV0", "NORMAL"],
+            "subMeshList": [
+                {
+                    "material": "Hologram",
+                    "textureList": ["$CONTENT_DATA/Effects/Beam.tga"]
+                }
+            ]
+        }
+    ]
+}
