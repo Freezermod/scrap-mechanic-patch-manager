@@ -9,6 +9,11 @@ from patch_sources import BUNDLED, BUNDLED_VERSION, PROJECT, REPOSITORY, save_js
 
 # These can be installed through Patch sources without changing the stable AppImage.
 OPTIONAL = {
+    "physics-performance": (
+        "Physics Performance (experimental)",
+        "Speeds up compound collision checks without changing physics settings. Requires SM-DLL-Injector 1.8 and game 0.7.3.776.",
+        ("game",), "physics_performance.py",
+    ),
     "multiplayer-sync": (
         "Multiplayer Sync (experimental)",
         "Guest catch-up for slow frames and an F6 ping meter. Requires the Networking Fix loader and game 0.7.3.776.",
@@ -18,6 +23,7 @@ OPTIONAL = {
 RELEASES = {**BUNDLED, **OPTIONAL}
 
 PAYLOADS = {
+    "physics-performance": ("physics_performance.py", "runtime/PhysicsPerformance.dll"),
     "slim-connect-tool": ("slim_connect_tool.py", "overlay_patch.py", "opacity_shaders.py",
                           "runtime/SlimConnectToolRuntime.dll", "runtime/IMGUI-LICENSE.txt"),
     "scrap-mechanics-mcp": ("scrap_mechanics_mcp.py", "game-mod"),

@@ -4,3 +4,4 @@ __pycache__/
 /Patch-Manager/dist/
 /patches/noclip/runtime/NoclipLuaProxy.dll
 /patches/multiplayer-sync/runtime/MultiplayerSync.dll
+/patches/physics-performance/runtime/PhysicsPerformance.dll
