@@ -47,6 +47,29 @@ static size_t scene(Walk *walk, Hit *out, float spacing)
     return cursor - out;
 }
 
+/* Starting at different depths exercises both one-sided expansions.
+ * The dense benchmark alone mostly expands two internal nodes together. */
+static void check_subtrees(void)
+{
+    for (int n = 0; n < 10000; n++) {
+        Node *a = &trees[0][1 << (n % 7)];
+        Node *b = &trees[1][1 << ((n / 7) % 7)];
+        Transform t;
+        transform(&t, n);
+        for (int i = 0; i < 3; ++i)
+            t.row[3][i] *= 0.0625f;
+        Hit *left = hits[0], *right = hits[1];
+        old_tree(a, b, &t, &left);
+        new_tree(a, b, &t, &right);
+        size_t count = left - hits[0];
+        if (right != hits[1] + count || memcmp(hits[0], hits[1], count * sizeof(Hit))) {
+            fprintf(stderr, "Subtree traversal or pair order mismatch at %d\n", n);
+            exit(1);
+        }
+    }
+    puts("10,000 subtree walks matched in count and order.");
+}
+
 static void benchmark_scene(void)
 {
     for (int i = 0; i < OBJECTS; i++) {
@@ -58,6 +81,7 @@ static void benchmark_scene(void)
         }
         split(&tree[1], 0);
     }
+    check_subtrees();
     Walk *walks[] = {old_tree, new_tree};
     for (int spacing = 5; spacing >= 3; spacing--) {
         size_t count = scene(old_tree, hits[0], spacing);

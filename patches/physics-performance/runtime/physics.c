@@ -5,6 +5,8 @@
 
 #define BLOCK(name) extern const BYTE name##_code[], name##_end[]
 BLOCK(tree);
+BLOCK(workers);
+BLOCK(expand);
 BLOCK(children);
 BLOCK(cached);
 BLOCK(residual);
@@ -19,6 +21,7 @@ typedef struct {
 } Region;
 
 static const Region regions[] = {
+    {0x7ac010, 0x3fb, 0x022d6c5d},
     {0xcc9b00, 0x1fc9, 0xf439d55e},
     {0xcf26f0, 0x77c, 0xf6f4e941},
     {0xd4b9b0, 0x27e, 0xc119dbb0},
@@ -34,7 +37,9 @@ typedef struct {
 
 #define EDIT(name, rva, size) {rva, size, name##_code, name##_end}
 static const Edit edits[] = {
+    EDIT(workers, 0x7ac03f, 6),
     EDIT(tree, 0xcc9bd6, 0x2a9),
+    EDIT(expand, 0xcc9f65, 0x107),
     EDIT(children, 0xcca1ee, 0x641),
     EDIT(cached, 0xccb1af, 0x305),
     EDIT(cached, 0xccb55c, 0x305),
@@ -51,6 +56,31 @@ static const Edit edits[] = {
     EDIT(limits, 0xcee315, 0xdf),
     EDIT(contact, 0xcee8d1, 0xae),
 };
+
+// Leave custom affinity masks, other CPU layouts and incomplete topology
+// reports alone. Never set processor affinity or change the rendering pool.
+static BOOL use_physical_cores(void)
+{
+    DWORD_PTR process, system;
+    if (GetEnvironmentVariableW(L"SM_PHYSICS_KEEP_WORKERS", NULL, 0) ||
+        !GetProcessAffinityMask(GetCurrentProcess(), &process, &system) ||
+        process != system) return FALSE;
+    SYSTEM_LOGICAL_PROCESSOR_INFORMATION info[128];
+    DWORD bytes = sizeof info;
+    if (!GetLogicalProcessorInformation(info, &bytes)) return FALSE;
+    DWORD_PTR seen = 0;
+    unsigned cores = 0;
+    for (size_t i = 0; i < bytes / sizeof *info; ++i) {
+        if (info[i].Relationship != RelationProcessorCore) continue;
+        DWORD_PTR mask = info[i].ProcessorMask;
+        if ((seen & mask) || !mask) return FALSE;
+        seen |= mask;
+        mask &= mask - 1;
+        if (!mask || (mask & (mask - 1))) return FALSE;
+        ++cores;
+    }
+    return cores == 8 && seen == process;
+}
 
 static void install(BYTE *game)
 {
@@ -76,6 +106,7 @@ static void install(BYTE *game)
 
     // Some routines share a page. Restore protections in reverse order, also
     // when any request fails before the first write.
+    const BOOL cap_workers = use_physical_cores();
     DWORD previous[ARRAYSIZE(regions)];
     size_t protected = 0;
     while (protected < ARRAYSIZE(regions)) {
@@ -87,6 +118,7 @@ static void install(BYTE *game)
     for (size_t i = 0; i < ARRAYSIZE(edits); ++i) {
         const Edit *edit = &edits[i];
         size_t length = (uintptr_t)edit->end - (uintptr_t)edit->start;
+        if (edit->start == workers_code && !cap_workers) continue;
         memcpy(game + edit->rva, edit->start, length);
         // One COMISS uses an extended XMM register and occupies an extra byte.
         if (length < edit->size) game[edit->rva + length] = 0x90;

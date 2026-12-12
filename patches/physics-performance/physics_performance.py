@@ -1,4 +1,4 @@
-"""Install the optional compound collision optimization for Scrap Mechanic 0.7.3.776."""
+"""Install the optional physics optimizations for Scrap Mechanic 0.7.3.776."""
 
 import argparse
 from hashlib import sha256
@@ -13,6 +13,7 @@ from filelock import FileLock, Timeout
 MODULE = "PhysicsPerformance.dll"
 LOADER_HASH = "ed379e2fe4063a2e183a6240534e684e0fa942cba061783c77be8599f5b03e64"
 REGIONS = (
+    (0x7ab410, 0x3fb, "5590af382cf0810006bf975d5bd73eced3bb417957fde3b5afec76bf25da5414"),
     (0xcc8f00, 0x1fc9, "1294447220ad31cab4e6650bbdb2a2a02ac226ef93c1abd2c3f60b97ad3e0f10"),
     (0xcf1af0, 0x77c, "b5e924af294466df19ff3b7f039195220a75c6a666c5412eebbc022a6f0eacb5"),
     (0xd4adb0, 0x27e, "ecfe496543e3f9445c276f0dbb7f4f2ed22a5ec2f97497a3a47a2d6d5bdae46f"),
@@ -84,7 +85,7 @@ def configure(game, action):
         return {"enabled": supported and loaded, "module_installed": True,
                 "supported": supported, "loader_installed": loaded}
     if not supported:
-        raise ValueError("Physics Performance requires the original 0.7.3.776 collision routines.")
+        raise ValueError("Physics Performance requires the original 0.7.3.776 physics and task manager routines.")
     if not loaded:
         raise ValueError("Install SM-DLL-Injector 1.8 first. Networking Fix includes this loader.")
     data = (Path(__file__).resolve().parent / "runtime" / MODULE).read_bytes()

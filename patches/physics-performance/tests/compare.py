@@ -56,6 +56,10 @@ with tempfile.TemporaryDirectory() as folder:
                 checked.add(rva)
                 code = packed[symbols[name + "_code"]:symbols[name + "_end"]]
                 assert len(code) == size or (rva == "0xcf2bf5" and len(code) == size - 1)
+                if name == "workers":
+                    # Replace only the indirect processor count call with mov eax, 8 and a nop.
+                    assert routine[start:start+2] == b"\xff\x15"
+                    assert code == b"\xb8\x08\x00\x00\x00\x90"
                 if name == "activation":
                     for block, call in [(routine[start:start+size], 0x38), (code, 0x3b)]:
                         assert block[call] == 0xe8

@@ -420,3 +420,59 @@ scatter_code:
     .org scatter_code+0x9c, 0x90
 .Lscatter_done:
 scatter_end:
+
+/* A pair that passed the bounds check expands to four or two child
+ * pairs, or one leaf callback. Write the traversal stack directly in
+ * its original order. Keep the capacity guard and callback unchanged. */
+.global expand_code, expand_end
+expand_code:
+    mov rax, [r12+0x30]
+    mov rcx, [r15+0x30]
+    test rax, rax
+    jz .Lsingle_a
+    mov r11, [r12+0x28]
+    test rcx, rcx
+    jz .Lsingle_b
+    mov r9, [r15+0x28]
+    lea rsi, [r14+rsi]
+    mov [rsi], r11
+    mov [rsi+8], r9
+    mov [rsi+16], rax
+    mov [rsi+24], r9
+    mov [rsi+32], r11
+    mov [rsi+40], rcx
+    mov [rsi+48], rax
+    mov [rsi+56], rcx
+    add ebx, 4
+    jmp .Lnext_pair
+.Lsingle_a:
+    test rcx, rcx
+    jz .Lleaf
+    mov rax, [r15+0x28]
+    lea rsi, [r14+rsi]
+    mov [rsi], r12
+    mov [rsi+8], rax
+    mov [rsi+16], r12
+    mov [rsi+24], rcx
+    add ebx, 2
+    jmp .Lnext_pair
+.Lsingle_b:
+    lea rsi, [r14+rsi]
+    mov [rsi], r11
+    mov [rsi+8], r15
+    mov [rsi+16], rax
+    mov [rsi+24], r15
+    add ebx, 2
+    jmp .Lnext_pair
+    .org expand_code+0x107, 0x90
+.Lleaf:
+expand_end:
+    .set .Lnext_pair, .Lleaf+14
+
+/* Only the contraption scheduler uses this result. The loader selects
+ * this block exclusively for a full eight-core, sixteen-thread layout. */
+.global workers_code, workers_end
+workers_code:
+    mov eax, 8
+    nop
+workers_end:

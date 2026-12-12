@@ -127,7 +127,12 @@ abs_mask: .long 0x7fffffff
     .incbin "tree.bin", 0x37f, 0x38e-0x37f
     ud2
     .fill 0x465-0x38e-2, 1, 0xcc
-    .incbin "tree.bin", 0x465, 0x575-0x465
+.if \original
+    .incbin "tree.bin", 0x465, 0x56c-0x465
+.else
+    .incbin "expand_code.bin"
+.endif
+    .incbin "tree.bin", 0x56c, 0x575-0x56c
     call .Lrecord
     .incbin "tree.bin", 0x57a, 0x580-0x57a
     .long half - . - 4
