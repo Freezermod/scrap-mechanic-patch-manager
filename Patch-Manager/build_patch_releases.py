@@ -7,6 +7,16 @@ import zipfile
 
 from patch_sources import BUNDLED, BUNDLED_VERSION, PROJECT, REPOSITORY, save_json, version_key
 
+# These can be installed through Patch sources without changing the stable AppImage.
+OPTIONAL = {
+    "multiplayer-sync": (
+        "Multiplayer Sync (experimental)",
+        "Guest catch-up for slow frames and an F6 ping meter. Requires the Networking Fix loader and game 0.7.3.776.",
+        ("game",), "multiplayer_sync.py",
+    ),
+}
+RELEASES = {**BUNDLED, **OPTIONAL}
+
 PAYLOADS = {
     "slim-connect-tool": ("slim_connect_tool.py", "overlay_patch.py", "opacity_shaders.py",
                           "runtime/SlimConnectToolRuntime.dll", "runtime/IMGUI-LICENSE.txt"),
@@ -14,6 +24,8 @@ PAYLOADS = {
     "noclip": ("noclip_patch.py", "runtime/NoclipLuaProxy.dll", "runtime/Noclip.lua",
                "runtime/ScrapNoclipSettings.layout"),
     "networking-fix": ("networking_fix.py",),
+    "multiplayer-sync": ("multiplayer_sync.py", "runtime/MultiplayerSync.dll",
+                         "runtime/MultiplayerSync.layout", "runtime/SyncHud.lua"),
 }
 
 
@@ -31,7 +43,7 @@ def package_files(patch):
 
 
 def build(patch, version, output):
-    name, description, paths, entry_point = BUNDLED[patch]
+    name, description, paths, entry_point = RELEASES[patch]
     filename = f"{patch}-{version}.zip"
     target = output / filename
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
@@ -49,7 +61,7 @@ def build(patch, version, output):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--patch", choices=BUNDLED)
+    parser.add_argument("--patch", choices=RELEASES)
     parser.add_argument("--version", default=BUNDLED_VERSION)
     parser.add_argument("--output", type=Path, default=PROJECT / "Patch-Manager/dist/releases")
     args = parser.parse_args()

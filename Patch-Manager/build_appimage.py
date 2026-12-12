@@ -7,7 +7,8 @@ import shutil
 import subprocess
 import tempfile
 
-from build_patch_releases import PAYLOADS, package_files
+from build_patch_releases import package_files
+from patch_sources import BUNDLED
 
 
 HERE = Path(__file__).resolve().parent
@@ -40,7 +41,7 @@ def copy_payloads(projects):
     manager.mkdir(parents=True)
     for name in ("patch_manager.py", "patch_manager_gui.py", "patch_manager_config.py", "patch_sources.py"):
         shutil.copy2(HERE / name, manager / name)
-    for patch in PAYLOADS:
+    for patch in BUNDLED:
         for source, relative in package_files(patch):
             destination = projects / "patches" / patch / relative
             destination.parent.mkdir(parents=True, exist_ok=True)

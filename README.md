@@ -5,6 +5,7 @@ The Linux x86-64 AppImage bundles Patch Manager, its local MCP server, and four 
 - [Patch Manager setup and updates](Patch-Manager/README.md)
 - [Noclip controls](Patch-Manager/README.md#noclip)
 - [Networking Fix for multiplayer clients](Patch-Manager/README.md#networking-fix)
+- [Experimental Multiplayer Sync and ping meter](patches/multiplayer-sync/README.md)
 - [Scrap Mechanics MCP setup](patches/scrap-mechanics-mcp/README.md)
 - [Slim Connect Tool](patches/slim-connect-tool/README.md)
 

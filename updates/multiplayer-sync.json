@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "id": "multiplayer-sync",
+  "name": "Multiplayer Sync (experimental)",
+  "description": "Guest catch-up for slow frames and an F6 ping meter. Requires the Networking Fix loader and game 0.7.3.776.",
+  "version": "0.1.0",
+  "entry_point": "multiplayer_sync.py",
+  "paths": [
+    "game"
+  ],
+  "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/multiplayer-sync-v0.1.0/multiplayer-sync-0.1.0.zip",
+  "sha256": "efde691fc9530f6dea92cef813a99bd87fc6ebc5625d0af05bf1138295f089f3"
+}
