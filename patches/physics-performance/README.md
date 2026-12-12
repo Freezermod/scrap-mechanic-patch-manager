@@ -1,6 +1,6 @@
 # Physics Performance (experimental)
 
-This optional patch targets Scrap Mechanic 0.7.3.776 on x86-64. Version 0.7.0 speeds up collision searches between complex bodies and reduces memory writes during physics setup. Results depend on the scene and CPU.
+This optional patch targets Scrap Mechanic 0.7.3.776 on x86-64. Version 0.8.0 speeds up the geometry calculations used to check individual shapes for contact. Results depend on the scene and CPU.
 
 ## Installation
 
@@ -10,11 +10,17 @@ Close the game. The patch uses SM-DLL-Injector 1.8, which the Networking Fix ins
 https://raw.githubusercontent.com/Freezermod/scrap-mechanic-patch-manager/main/updates/physics-performance.json
 ```
 
-The installer checks the game routines and loader before installing `Release/DLLModules/PhysicsPerformance.dll`. The module checks all nine code regions again at startup and skips the changes if they differ. The game executable and saves stay untouched. Close the game and select **Disable** to remove the module. Other modules and the shared loader remain installed.
+The installer checks the game routines and loader before installing `Release/DLLModules/PhysicsPerformance.dll`. The module checks all 14 code regions again at startup and skips the changes if they differ. The game executable and saves stay untouched. Close the game and select **Disable** to remove the module. Other modules and the shared loader remain installed.
 
 For a comparison, load the same busy scene with the patch disabled and enabled. Restart between runs. Keep the camera, physics quality and other patches fixed. Compare tick rate and FPS for the same moving mechanism over a minute each, after the world has loaded. Smart mode can change settings during a run, so a fixed quality is easier to compare. Check for changes in motion or contacts too.
 
 ## What changes
+
+### Individual shapes
+
+When two shapes might touch, the game can ask each one for its furthest point in a given direction. The Gilbert–Johnson–Keerthi (GJK) algorithm repeats this query while it refines the distance between convex shapes. Version 0.8.0 uses SSE2 to transform three coordinates together and to project the bounds of boxes and cylinders. The game still selects the contact algorithm and controls the iteration limit, stopping conditions and collision margins.
+
+For a box, the patch tests the signs of all three direction components together. For a convex hull with fewer than ten vertices, it scores groups of four vertices together and checks the remaining vertices individually. Scores use the same order of additions. When vertices tie, the first one still wins. Larger hulls follow the original path.
 
 ### Compound collisions
 
@@ -61,9 +67,29 @@ The patch retains the packed SSE2 math and other optimizations from earlier rele
 - Ask the CPU to fetch upcoming bodies in three scans that check activation and group connected bodies into simulation islands. The lookahead stops at the array boundary. Group numbers still follow the original body order.
 - Keep the maximum squared solver error in a register across constraints. On the game's existing AVX/FMA path, overlap division with velocity updates and use separate masks for lower and upper limits. The original dot products, fused multiply-add boundaries, iteration counts and constraint order are preserved.
 
-The patch leaves Smart mode, simulation timing, contact thresholds and sleeping rules unchanged. Rendering, scripting and networking can still limit performance. For comparison with the previous release, use **Roll back** in Patch Manager if you upgraded from 0.6.0.
+The patch leaves Smart mode, simulation timing, contact thresholds and sleeping rules unchanged. Rendering, scripting and networking can still limit performance. For comparison with the previous release, use **Roll back** in Patch Manager if you upgraded from 0.7.0.
 
 ## Verification
+
+### Version 0.8.0
+
+**Frame rate was effectively unchanged.** Four short runs used fresh copies of one offline Creative train scene at 1280×720 on a Ryzen 7 5800XT under Proton CachyOS with Renderer Performance 0.2.0 enabled. In order, the runs used 0.7.0, 0.8.0, 0.8.0 and 0.7.0. Each covered 960 ticks after 240 warmup ticks. The game logged 24 seconds per interval, about 40 simulation ticks per second.
+
+| Physics Performance | Estimated FPS per run | Mean FPS |
+|---|---|---:|
+| 0.7.0 | 58.04, 58.12 | 58.08 |
+| 0.8.0 | 58.33, 57.88 | 58.10 |
+
+Separate motion recordings sampled 324 dynamic bodies at 12 checkpoints. Positions, linear and angular velocities and rotations matched at ticks 40, 79 and every 200 ticks from 200 through 1,200. They differed at ticks 78, 80, 81 and 82. During this window each version sometimes reported identical values across consecutive ticks in the same rendered frame. The 0.8.0 sample at tick 80 matched tick 79 on both versions. The largest same-tick position difference was 0.0249 game units and the largest rotation difference was 79.1 degrees. Sampling timing could explain the early differences. These observations cannot establish identical simulation trajectories.
+
+Two instrumented comparisons used fresh copies of the same offline train scene and reversed the order of the versions for the second comparison. Each version processed 4,031,616 candidate pairs over 678 measured steps. The counts for each contact routine and each shape type matched at each step. Parallel workers can finish in different orders.
+
+| Contact routine | Calls per version | Median counter ticks in 0.7.0 | Median counter ticks in 0.8.0 | Change in total measured time |
+|---|---:|---:|---:|---:|
+| Convex shapes | 2,312,908 | 4,446 | 3,648 | −15.8% |
+| Box pairs | 308,396 | 342 | 380 | +2.7% |
+
+Summed across both routines, the measured time fell 14.7% in the first comparison and 16.5% in the second, or 15.6% overall. The convex routine took less total time in 666 of 678 steps. These timings use the CPU timestamp counter and include measurement overhead. They cover part of the physics update. Workers can overlap, and a frame also includes solving, rendering and other work. The distributed DLL contains no probes.
 
 ### Version 0.7.0
 
@@ -138,7 +164,7 @@ At a fixed 20 FPS cap, the two isolated blocks matched in all 300 recorded sampl
 
 ### Multiplayer
 
-Version 0.7.0 keeps the network protocol, authority, tick rate and solver from 0.6.0. The offline comparisons ran with Networking Fix and Multiplayer Sync installed. They cannot establish live host and guest synchronization. For a multiplayer comparison, use matching versions, physics settings and world mods. Watch the guest for corrections after collisions, after reconnecting and when a creation goes to sleep. A rollback changes the installed code. It cannot undo world changes saved during a test. Use a copy of the save for comparisons.
+Version 0.8.0 keeps the network protocol, authority, tick rate and solver from 0.7.0. The offline comparisons ran with Networking Fix and Multiplayer Sync installed. They cannot establish live host and guest synchronization. For a multiplayer comparison, use matching versions, physics settings and world mods. Watch the guest for corrections after collisions, after reconnecting and when a creation goes to sleep. A rollback changes the installed code. It cannot undo world changes saved during a test. Use a copy of the save for comparisons.
 
 ### Earlier results
 
@@ -146,7 +172,9 @@ Two runs per version on fresh copies of the same offline creative train scene av
 
 ### Reproducible checks
 
-The test harness uses the installed game's original instructions, the assembled replacement blocks and a native build of the C scans. It checks all 19 edit boundaries, validates region fingerprints and verifies the activation and bounds callback targets. It compares one million cases for bounds, overlap decisions, new and cached transforms and maximum solver errors. The AVX/FMA test compares two million solver updates bit for bit, including returned residuals, impulses and velocities. It also checks callback order, body state and island parent links across different array lengths.
+The test harness uses the installed game's original instructions, the assembled replacement blocks and a native build of the C scans. It checks all 27 edit boundaries, validates region fingerprints and verifies the activation and bounds callback targets. It compares one million cases for bounds, overlap decisions, new and cached transforms and maximum solver errors. The AVX/FMA test compares two million solver updates bit for bit, including returned residuals, impulses and velocities. It also checks callback order, body state and island parent links across different array lengths.
+
+The harness also compares 250,000 inputs for box corners, small hulls, projected bounds, initial support queries and GJK transforms with the original game instructions. It repeats the same sequence with subnormal values flushed to zero. Tests include signed zero, tied vertices, nonfinite inputs and planar projection. The transform tests supply the two support points directly and check the coordinates passed to the next iteration.
 
 A synthetic test submits all 190 pairs of 20 bodies on a 5 by 4 grid to the game's tree walk. Each body contains 64 unit cubes. The original and patched searches emitted identical ordered lists of candidate pairs for separated, touching and overlapping arrangements. Another 10,000 walks start at varying depths in each tree and compare every pair in order. Search times exclude contact generation, solving and rendering. The harness reports individual timings as well. A single box check includes setup that the full walk shares across many boxes. Solver performance also depends on how many consecutive constraints share the same bodies.
 
@@ -178,5 +206,5 @@ Use Linux x86-64 with GCC, MinGW-w64, Python and filelock. Set `GAME` to your ga
 bash patches/physics-performance/runtime/build.sh
 python patches/physics-performance/tests/compare.py "$GAME/Release/ScrapMechanic.exe"
 python patches/physics-performance/tests/installer.py "$GAME"
-python Patch-Manager/build_patch_releases.py --patch physics-performance --version 0.7.0
+python Patch-Manager/build_patch_releases.py --patch physics-performance --version 0.8.0
 ```
