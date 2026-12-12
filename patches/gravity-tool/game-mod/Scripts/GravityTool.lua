@@ -195,9 +195,7 @@ end
 
 local function beginRotation(h)
     h.direction = sm.localPlayer.getDirection()
-    h.right = sm.localPlayer.getRight()
-    h.base, h.snapped = h.rotation, nil
-    h.yaw, h.pitch = 0, 0
+    h.yaw, h.pitch, h.snapped = 0, 0, nil
 end
 
 local function snapAngle(a)
@@ -222,17 +220,26 @@ end
 
 local function updateRotation(h)
     local dx, dy = sm.localPlayer.getMouseDelta()
-    h.yaw = h.yaw - dx
-    h.pitch = h.pitch - dy
-    local yaw, pitch, base, right = h.yaw, h.pitch, h.base, h.right
+    local right, up = sm.camera.getRight(), sm.camera.getUp()
+    local yaw, pitch = -dx, -dy
     if h.shift then
-        yaw, pitch = snapAngle(yaw), snapAngle(pitch)
-        right = math.abs(right.x) > math.abs(right.y)
-            and RIGHT * (right.x > 0 and 1 or -1) or vec(0, right.y > 0 and 1 or -1, 0)
-        h.snapped = h.snapped or nearestSnap(base, right)
-        base = h.snapped
+        -- Snap the initial pose once. Keep just the unused mouse travel,
+        -- so crossing a step rotates the current pose on a screen axis.
+        if not h.snapped then
+            local grid = math.abs(right.x) > math.abs(right.y) and RIGHT or vec(0,1,0)
+            h.rotation = nearestSnap(h.rotation, grid)
+            h.snapped = true
+        end
+        h.yaw, h.pitch = h.yaw + yaw, h.pitch + pitch
+        yaw, pitch = snapAngle(h.yaw), snapAngle(h.pitch)
+        h.yaw, h.pitch = h.yaw - yaw, h.pitch - pitch
     end
-    h.rotation = axis(yaw, UP) * axis(pitch, right) * base
+    if yaw == 0 and pitch == 0 then return end
+    -- Compose in input order. Replaying total yaw after each pitch
+    -- would turn the pitch axis with the object.
+    local q = axis(pitch, right) * axis(yaw, up) * h.rotation
+    local norm = math.sqrt(q.x*q.x + q.y*q.y + q.z*q.z + q.w*q.w)
+    h.rotation = sm.quat.new(q.x/norm,q.y/norm,q.z/norm,q.w/norm)
 end
 
 -- The standard ToolClass API only delivers primary, secondary, toggle and
@@ -303,7 +310,7 @@ function GravityTool.client_onEquippedUpdate(self, primary, secondary)
             if not h.player and sm.localPlayer.gravityInput then self.tool:setInteractionTextSuppressed(true) end
             dragInput(h)
             if tick >= h.nextUpdate then
-                h.nextUpdate = tick + 2
+                h.nextUpdate = tick + (h.player and 2 or 1)
                 local msg = rayMessage("aim")
                 local q = h.rotation
                 msg.qx, msg.qy, msg.qz, msg.qw = q.x, q.y, q.z, q.w
@@ -342,20 +349,126 @@ local function heldBody(body, pivot)
         mass = body:getMass()}
 end
 
-local function steer(part, pos, rotation, gravity)
+-- Only the selected section gets a target pose. On a heavy chassis, share
+-- acceleration with the load so a long consist doesn't act as a lever.
+-- Leave two-body joints and small parts such as individual wheels alone.
+local function loadAssist(h, pins)
+    local part = h.part
+    local bodies = part.body:getCreationBodies()
+    if #bodies == 2 then
+        local other = bodies[1] == part.body and bodies[2] or bodies[1]
+        h.neighbour = other
+    end
+    if #bodies < 3 then return end
+    local mass = 0
+    for _, other in ipairs(bodies) do
+        if pins[other.id] or not other:isDynamic() then return end
+        local m = other:getMass()
+        if m > 4 * part.mass then return end
+        mass = mass + m
+    end
+    if mass > part.mass * 1.4 then return bodies end
+end
+
+local STEP = 1 / 40
+local ZERO = vec(0,0,0)
+
+local function supportLoad(h, center, acceleration, angular, spin, pins, grabbed)
+    local body = h.part.body
+    local id = body:getCreationId()
+    local v, w = body:getVelocity(), body:getAngularVelocity()
+    local omega = limited(spin + angular, 7)
+    for _, other in ipairs(h.assist) do
+        if other ~= body and sm.exists(other) and not pins[other.id] and other ~= grabbed
+                and other:getCreationId() == id and other:isDynamic() then
+            local arm = other:getCenterOfMassPosition() - center
+            -- Include the change in tangential speed and the inward pull
+            -- of the turn. Never assign another section an orientation.
+            local turn = angular:cross(arm) + omega:cross(omega:cross(arm)) * STEP
+            local slip = other:getVelocity() - v - w:cross(arm)
+            local dv = acceleration + limited(turn - slip * 0.18, 20)
+            sm.physics.applyImpulse(other, dv * other:getMass(), true)
+        end
+    end
+end
+
+local function steer(h, pos, rotation, gravity, pins, grabbed)
+    local part = h.part
     local b = part.body
-    local delta = pos - b:getCenterOfMassPosition()
-    -- Looking around at long range can move the target hundreds of metres
-    -- in a tick. Limit acceleration and speed, not the tracking error.
-    local linear = limited(delta * 10, 24) - b:getVelocity()
-    sm.physics.applyImpulse(b, (limited(linear * 0.43, 4) + gravity) * part.mass, true)
+    local center = b:getCenterOfMassPosition()
+    local delta = pos - center
+    local v = b:getVelocity()
+    local w = b:getAngularVelocity()
     local inv = conjugate(b.worldRotation)
-    local errorQ = inv * rotation
-    local angular = vec(errorQ.x, errorQ.y, errorQ.z) * (errorQ.w < 0 and -20 or 20)
-    local dv = limited(limited(angular, 5) - inv * b:getAngularVelocity(), 6)
+    local errorQ = rotation * inv
+    local angle = vec(errorQ.x,errorQ.y,errorQ.z) * (errorQ.w < 0 and -2 or 2)
+    -- Cancel persistent sag from attached loads, learning only while
+    -- nearly stationary. A collision must not wind up the correction.
+    if h.pinned then
+        if v:length() < 0.5 and delta:length() < 0.12 then
+            part.trim = limited((part.trim or ZERO) + delta * 0.075, 0.12)
+        end
+        if w:length() < 0.2 and angle:length() < 0.15 then
+            part.twist = limited((part.twist or ZERO) + angle * 0.05, 0.15)
+        end
+        delta = delta + (part.trim or ZERO)
+        angle = angle + (part.twist or ZERO)
+    end
+    local speed = math.min((h.pinned or h.assist) and 55 or 136, 34 + h.distance * 2)
+    -- An impulse takes one simulation step to show up. At low frame
+    -- rates several callbacks can also see the exact same body sample.
+    -- Advance the prediction instead of stacking identical impulses.
+    local same = part.lastV and (part.lastV - v):length() == 0
+        and (part.lastW - w):length() == 0 and (part.lastCenter - center):length() == 0
+    part.lastV, part.lastW, part.lastCenter = v, w, center
+    if same and part.nextV then
+        v, w = part.nextV, part.nextW
+        delta = delta - v * STEP
+        angle = angle - w * STEP
+    end
+    local predictedV = v + (part.pendingV or ZERO)
+    local predictedW = w + (part.pendingW or ZERO)
+    -- Lead a steady sweep by at most one tick. Require two moves in
+    -- the same direction so a snap or a stop gets no extra kick.
+    if not h.pinned and not h.link then
+        local travel = pos - (part.lastTarget or pos)
+        if part.travel and travel:dot(part.travel) > 0 then
+            delta = delta + limited(travel, math.min(part.travel:length(), speed * STEP))
+        end
+        part.lastTarget, part.travel = pos, travel
+    end
+    local targetV = limited((delta - predictedV * STEP) * 20, speed)
+    local linear = limited(targetV - predictedV, speed * 0.52) * 0.70
+    local targetW = limited((angle - predictedW * STEP) * 16, h.assist and 4.5 or 11)
+    -- Let a long train build angular speed over a few ticks. A sudden
+    -- angular impulse would demand extreme speed at the far end.
+    local angular = limited(targetW - predictedW, h.assist and 1.65 or 7) * 0.54
+    if h.pinned and not part.braked then
+        -- Brake the momentum already in flight when the click arrived.
+        -- Then correct any remaining displacement with the normal spring.
+        local momentum = part.lastV + (part.pendingV or ZERO)
+        linear = limited(momentum * -1, 68)
+        part.braked = true
+    end
+    part.nextV, part.nextW = predictedV, predictedW
+    part.pendingV, part.pendingW = linear, angular
+    -- On a two-piece mechanism support the weight and lever arm at
+    -- the frozen base only. The free side can still swing on its joint.
+    local lift, moment = ZERO, ZERO
+    local other = h.neighbour
+    if h.pinned and other and sm.exists(other) and other ~= grabbed and not pins[other.id]
+            and other:getCreationId() == b:getCreationId() and other:isDynamic() then
+        lift = gravity * math.min(other:getMass(), part.mass * 3)
+        moment = (other:getCenterOfMassPosition() - center):cross(lift)
+    end
+    sm.physics.applyImpulse(b, (linear + gravity) * part.mass + lift, true)
+    if h.assist then
+        supportLoad(h, center, linear + gravity, angular, predictedW, pins, grabbed)
+    end
     local i = part.size
-    local torque = vec(dv.x*i.x, dv.y*i.y, dv.z*i.z) * (part.mass * 0.32)
-    sm.physics.applyTorque(b, b.worldRotation * torque, true)
+    local turn = inv * angular
+    local torque = vec(turn.x*i.x,turn.y*i.y,turn.z*i.z) * part.mass
+    sm.physics.applyTorque(b, b.worldRotation * torque + moment, true)
     return true
 end
 
@@ -434,6 +547,12 @@ local function hingedPose(h)
     if a:length() > 0.05 and b:length() > 0.05 then
         angle = angle + math.atan2(n:dot(a:cross(b)), a:dot(b))
     end
+    -- Slew a large snap around the arc. Jumping straight to its end
+    -- would pull the hinge across the chord and displace the base.
+    local remaining = angle - (link.last or 0)
+    local diff = math.atan2(math.sin(remaining), math.cos(remaining))
+    angle = (link.last or 0) + clamp(diff, -0.12, 0.12)
+    link.last = angle
     local turn = axis(angle, n)
     return link.anchor + turn * (link.center - link.anchor), turn * link.rotation
 end
@@ -455,7 +574,7 @@ function GravityTool.sv_action(self, msg, player)
         if not movable(body) or body:getMass() ~= h.part.mass then self:sv_end("Released"); return end
         h.position, h.rotation = body:getCenterOfMassPosition(), body.worldRotation
         h.part.offset = vec(0,0,0)
-        h.character, h.link = nil, nil
+        h.character, h.link, h.pinned = nil, nil, true
         self.pins[body.id] = h
         self.count = self.count + 1
         self:sv_end("Frozen")
@@ -507,10 +626,11 @@ function GravityTool.sv_action(self, msg, player)
     self.grab = {part=heldBody(body,pivot), link=pinnedLink(self,body,pivot),
         tick=sm.game.getCurrentTick(), character=char,
         distance=(pivot-origin):length(), position=pivot, rotation=body.worldRotation}
+    self.grab.assist = loadAssist(self.grab, self.pins)
     self.network:sendToClients("cl_beam", {body=body, distance=self.grab.distance, offset=self.grab.part.offset})
 end
 
-local function drive(h, gravity, pins)
+local function drive(h, gravity, pins, grabbed)
     if h.playerTarget then
         local target = h.playerTarget
         if not freePlayer(target, h.character) then return false end
@@ -530,16 +650,16 @@ local function drive(h, gravity, pins)
         end
         if link.kind == "bearing" then
             local pos, rot = hingedPose(h)
-            return steer(part, pos, rot, gravity)
+            return steer(h, pos, rot, gravity)
         end
         -- A piston can only slide. Limit how far ahead we pull, so a
         -- powered or fully extended piston does not lever its base loose.
         local center = part.body:getCenterOfMassPosition()
         local extension = (h.position - link.point + link.center - center):dot(link.normal)
         local pos = center + link.normal * clamp(extension, -0.015, 0.015)
-        return steer(part, pos, link.rotation, gravity)
+        return steer(h, pos, link.rotation, gravity)
     end
-    return steer(part, h.position - h.rotation * part.offset, h.rotation, gravity)
+    return steer(h, h.position - h.rotation * part.offset, h.rotation, gravity, pins, grabbed)
 end
 
 function GravityTool.server_onFixedUpdate(self, dt)
@@ -553,8 +673,9 @@ function GravityTool.server_onFixedUpdate(self, dt)
             or (h.position - h.character.worldPosition):length() > RANGE+4 or not drive(h, gravity, self.pins)) then
         self:sv_end("Released")
     end
+    local grabbed = self.grab and self.grab.part and self.grab.part.body
     for id, pin in pairs(self.pins) do
-        if not drive(pin, gravity, self.pins) then
+        if not drive(pin, gravity, self.pins, grabbed) then
             self.pins[id] = nil
             self.count = self.count - 1
         end

@@ -124,10 +124,12 @@ local function body(id,z)
         getVelocity=function() return vec(0,0,0) end, getAngularVelocity=function() return vec(0,0,0) end,
         getLocalAabb=function() return vec(0,0,0),vec(10,2,2) end,
         getCreationId=function() return 42 end,
-        getCreationBodies=function() error("A grab must never drive the whole train") end
+        getCreationBodies=function(b) return b.group or {b} end
     }
 end
 local base,arm = body(1,0),body(2,1)
+base.group={base,arm}
+arm.group=base.group
 local joint = {
     worldPosition=vec(99,0,0.5),
     getWorldRotation=function() return base.worldRotation end,
@@ -143,7 +145,7 @@ function sm.physics.raycast(a,b,c)
     return true, {type="body",pointWorld=hit:getCenterOfMassPosition(),getBody=function() return hit end}
 end
 local function record(b,impulse)
-    assert(impulse:length()<43)
+    assert(impulse:length()<b:getMass()*71)
     b.impulse=impulse
 end
 sm.physics.applyImpulse=record
@@ -156,6 +158,11 @@ t:sv_action(aim,owner)
 assert(t.grab.distance<92)
 t:server_onFixedUpdate(0.025)
 assert(t.grab and base.impulse and not arm.impulse)
+assert(base.impulse:length() > 40 * base:getMass())
+local first = base.impulse:length()
+t:server_onFixedUpdate(0.025)
+t:server_onFixedUpdate(0.025)
+assert(base.impulse:length() < first, "duplicate samples must not stack full impulses")
 t:sv_action(freeze,owner)
 assert(t.count==1 and t.pins[base.id])
 hit=arm
@@ -178,3 +185,69 @@ base.gone=true
 t:server_onFixedUpdate(0.025)
 assert(t.count==0)
 print("Long reach, isolated impulses, independent freezes, bearing and piston checks passed")
+
+-- Apply the same 45-degree yaw and then pitch without releasing E.
+-- The second rotation belongs to the view even with a rolled camera.
+local identity = sm.quat.new(0,0,0,1)
+local view = sm.quat.angleAxis(0.3,vec(0,1,0))
+local right, up = view*vec(1,0,0), view*vec(0,0,1)
+local shift, dx, dy
+sm.camera={getRight=function() return right end, getUp=function() return up end}
+sm.localPlayer={
+    getRaycastStart=function() return vec(0,0,0) end,
+    getDirection=function() return vec(0,1,0) end,
+    getMouseDelta=function() return dx,dy end,
+    gravityInput=function() return true,shift,0 end
+}
+sm.gui={setInteractionText=noop}
+sm.tool.interactState={start=1,hold=2}
+sm.quat.round90=function() return identity end
+t.tool.setInteractionTextSuppressed=noop
+local sent=0
+t.network.sendToServer=function() sent=sent+1 end
+for _,snap in ipairs({false,true}) do
+    t.hold={rotation=identity,nextUpdate=0}
+    local step=math.pi/4
+    shift,dx,dy=snap,-step,0
+    t:client_onEquippedUpdate(2,0)
+    tick=tick+1
+    dx,dy=0,-step
+    t:client_onEquippedUpdate(2,0)
+    local expected=sm.quat.angleAxis(step,right)*sm.quat.angleAxis(step,up)
+    assert(math.abs(t.hold.rotation.x-expected.x)<1e-6 and math.abs(t.hold.rotation.y-expected.y)<1e-6
+        and math.abs(t.hold.rotation.z-expected.z)<1e-6 and math.abs(t.hold.rotation.w-expected.w)<1e-6)
+end
+assert(sent==4)
+print("Camera-relative yaw then pitch, Shift snapping and per-tick aim passed")
+
+-- Test a heavy chassis. Its bogies should help carry the load, while
+-- independently pinned, actively grabbed or detached bodies are excluded.
+local frame,bogie,rear=body(3,0),body(4,1),body(5,2)
+for _,b in ipairs({frame,bogie,rear}) do
+    b.group={frame,bogie,rear}
+    b.getCreationJoints=function() return {} end
+end
+hit=frame
+t:sv_action(grab,owner)
+assert(t.grab.assist)
+t:sv_action(aim,owner)
+t:server_onFixedUpdate(0.025)
+assert(frame.impulse and bogie.impulse and rear.impulse)
+t:sv_action(freeze,owner)
+hit=bogie
+t:sv_action(grab,owner)
+assert(t.grab and not t.grab.assist)
+local applied=0
+sm.physics.applyImpulse=function(b,i)
+    if b==bogie then applied=applied+1 end
+    record(b,i)
+end
+rear.getCreationId=function() return 83 end
+rear.impulse=nil
+t:server_onFixedUpdate(0.025)
+assert(applied==1 and not rear.impulse)
+t:sv_action(freeze,owner)
+applied=0
+t:server_onFixedUpdate(0.025)
+assert(t.count==2 and applied==1)
+print("Chassis load assistance and separate active, frozen and detached sections passed")
