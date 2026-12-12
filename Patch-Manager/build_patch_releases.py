@@ -9,6 +9,11 @@ from patch_sources import BUNDLED, BUNDLED_VERSION, PROJECT, REPOSITORY, save_js
 
 # These can be installed through Patch sources without changing the stable AppImage.
 OPTIONAL = {
+    "renderer-performance": (
+        "Renderer Performance (experimental)",
+        "Accelerates camera visibility checks on AVX2 CPUs. Requires SM-DLL-Injector 1.8 and game 0.7.3.776.",
+        ("game",), "renderer_performance.py",
+    ),
     "physics-performance": (
         "Physics Performance (experimental)",
         "Speeds up compound collision checks without changing physics settings. Requires SM-DLL-Injector 1.8 and game 0.7.3.776.",
@@ -23,6 +28,7 @@ OPTIONAL = {
 RELEASES = {**BUNDLED, **OPTIONAL}
 
 PAYLOADS = {
+    "renderer-performance": ("renderer_performance.py", "runtime/RendererPerformance.dll"),
     "physics-performance": ("physics_performance.py", "runtime/PhysicsPerformance.dll"),
     "slim-connect-tool": ("slim_connect_tool.py", "overlay_patch.py", "opacity_shaders.py",
                           "runtime/SlimConnectToolRuntime.dll", "runtime/IMGUI-LICENSE.txt"),

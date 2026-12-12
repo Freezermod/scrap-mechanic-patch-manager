@@ -5,3 +5,4 @@ __pycache__/
 /patches/noclip/runtime/NoclipLuaProxy.dll
 /patches/multiplayer-sync/runtime/MultiplayerSync.dll
 /patches/physics-performance/runtime/PhysicsPerformance.dll
+/patches/renderer-performance/runtime/RendererPerformance.dll
