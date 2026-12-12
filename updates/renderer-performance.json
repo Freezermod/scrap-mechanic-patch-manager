@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "id": "renderer-performance",
+  "name": "Renderer Performance (experimental)",
+  "description": "Accelerates camera visibility checks on AVX2 CPUs. Requires SM-DLL-Injector 1.8 and game 0.7.3.776.",
+  "version": "0.1.0",
+  "entry_point": "renderer_performance.py",
+  "paths": [
+    "game"
+  ],
+  "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/renderer-performance-v0.1.0/renderer-performance-0.1.0.zip",
+  "sha256": "1f2037623666757b7df623a28ea4f8dbf82e372932d5cbe1a92a257b2eec471b"
+}
