@@ -2,12 +2,13 @@
 #include <windows.h>
 #include <stdint.h>
 #include <string.h>
-#include "bodies.h"
 #include "islands.h"
+#include "scan.h"
+#include "bodies.h"
 
 #define BLOCK(name) extern const BYTE name##_code[], name##_end[]
 BLOCK(update);
-extern const BYTE update_address[], islands_address[], scatter_address[];
+extern const BYTE update_address[], islands_address[], scatter_address[], activation_address[];
 BLOCK(tree);
 BLOCK(workers);
 BLOCK(expand);
@@ -113,7 +114,8 @@ static void install(BYTE *game)
         if (length != edit->size && !(edit->rva == 0xcf2bf5 && length == 33)) return;
     }
 
-    if ((uintptr_t)update_address - (uintptr_t)update_code != 12 ||
+    if ((uintptr_t)activation_address - (uintptr_t)activation_code != 2 ||
+        (uintptr_t)update_address - (uintptr_t)update_code != 12 ||
         (uintptr_t)islands_address - (uintptr_t)islands_code != 5 ||
         (uintptr_t)scatter_address - (uintptr_t)scatter_code != 2) return;
     if (!GetEnvironmentVariableW(L"SM_PHYSICS_SERIAL_ISLANDS", NULL, 0))
@@ -147,6 +149,9 @@ static void install(BYTE *game)
         if (edit->start == update_code) {
             target = (uintptr_t)update_bounds;
             slot = update_address;
+        } else if (edit->start == activation_code) {
+            target = (uintptr_t)activation_start;
+            slot = activation_address;
         } else if (edit->start == islands_code) {
             target = (uintptr_t)prepare_islands;
             slot = islands_address;

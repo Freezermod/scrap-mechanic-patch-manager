@@ -79,6 +79,9 @@ with tempfile.TemporaryDirectory() as folder:
                     assert routine[start:start+2] == b"\xff\x15"
                     assert code == b"\xb8\x08\x00\x00\x00\x90"
                 if name == "activation":
+                    assert symbols["activation_address"] - symbols["activation_code"] == 2
+                    assert code[:12] == bytes.fromhex("48b8") + bytes(8) + bytes.fromhex("ffd0")
+                    assert routine[0x14:0x17] == bytes.fromhex("488bf1")  # RSI = RCX
                     for block, call in [(routine[start:start+size], 0x38), (code, 0x3b)]:
                         assert block[call] == 0xe8
                         displacement = struct.unpack_from("<i", block, call + 1)[0]

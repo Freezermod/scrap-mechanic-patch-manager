@@ -233,27 +233,38 @@ new_islands:
     add rsp,40
     ret
 
-/* Relocate the unchanged game visitor to an ordered recorder. */
-.macro activation name, file, offset
+/* RCX and RSI both hold the world when the production loop starts.
+ * Keep the output pointer in a nonvolatile register over the helper. */
+.macro activation name, file, offset, replacement
 .global \name
 \name:
     push rbx
-    mov r10, rsi
+    push r12
+    sub rsp, 40
+    mov r12, rsi
     mov rsi, rdi
+    mov rcx, rdi
     xor ebx, ebx
-    .incbin "\file", 0, \offset
+.if \replacement
+    lea rax,[rip+activation_start]
+    .incbin "\file",10,\offset-10
+.else
+    .incbin "\file",0,\offset
+.endif
     .long .Lvisit - . - 4
     .incbin "\file", \offset+4
-    mov rax, r10
+    mov rax, r12
+    add rsp,40
+    pop r12
     pop rbx
     ret
 .endm
 .Lvisit:
-    mov [r10], rcx
-    add r10, 8
+    mov [r12], rcx
+    add r12, 8
     ret
-activation old_activation, 0xcf89f1.bin, 0x39
-activation new_activation, activation_code.bin, 0x3c
+activation old_activation, 0xcf89f1.bin, 0x39, 0
+activation new_activation, activation_code.bin, 0x3c, 1
 routine old_scatter
 .global new_scatter
 new_scatter:

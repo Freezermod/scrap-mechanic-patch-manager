@@ -1,6 +1,6 @@
 /* The game rebuilds bounds for active bodies, or for all bodies when
  * explicitly requested. Re-read the list, length and mode after each
- * callback. Only the cache hint looks ahead and only within the array. */
+ * callback. The parallel search is read-only and stays inside the array. */
 typedef void (__attribute__((ms_abi)) *UpdateBounds)(void *, void *);
 void __attribute__((ms_abi, noinline)) update_bounds(void *list, UpdateBounds update)
 {
@@ -11,6 +11,12 @@ void __attribute__((ms_abi, noinline)) update_bounds(void *list, UpdateBounds up
     for (int i = 0; i < count; ++i) {
         unsigned char **items;
         memcpy(&items, world + 24, sizeof items);
+        // Process a short prefix serially, then locate the next live
+        // object once. No callbacks run while workers examine the list.
+        if (i == 256 && parallel_for && count - i >= PARALLEL_MIN && !world[0x78]) {
+            i += first_candidate(items + i, count - i, 0);
+            if (i == count) return;
+        }
         if (count - i > LOOKAHEAD)
             __builtin_prefetch(items[i + LOOKAHEAD] + 0xf8, 0, 3);
         unsigned char *body = items[i];

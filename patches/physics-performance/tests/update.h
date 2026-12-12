@@ -1,3 +1,4 @@
+#include "../runtime/scan.h"
 #include "../runtime/bodies.h"
 
 typedef struct {
@@ -15,6 +16,10 @@ void __attribute__((ms_abi)) record_update(void *world, void *body)
     UpdateWorld *w = world;
     if (w->seen >= 512) exit(1);
     w->order[w->seen++] = body;
+    if (w->mode == 5 && w->seen == 1) {
+        int awake = 1;
+        memcpy(w->items[w->count - 1] + 0xf8, &awake, 4);
+    }
     if (w->mode == 1 && w->seen == 2) w->count -= 1;
     if (w->mode == 2 && w->seen == 3) w->force = !w->force;
     if (w->mode == 3 && w->seen == 4) w->items = w->alternate;
@@ -78,4 +83,50 @@ static void benchmark_updates(void)
     printf("Bounds scan median ns per body: %.2f -> %.2f\n", times[0][RUNS/2], times[1][RUNS/2]);
     free(items);
     free(storage);
+}
+
+/* Exercise the prefix searches with actual worker threads. Include jobs
+ * with no matches, the first or last item, and changes after dispatch. */
+static void check_searches(void)
+{
+    enum { MAX = 180002 };
+    Body *storage = calloc(MAX, sizeof *storage);
+    Body **items = malloc(MAX * sizeof *items), **old = malloc(MAX * sizeof *old),
+         **new = malloc(MAX * sizeof *new), **reverse = malloc(MAX * sizeof *reverse);
+    if (!storage || !items || !old || !new || !reverse) exit(1);
+    parallel_for = shuffled;
+    int sizes[] = {PARALLEL_MIN-1, PARALLEL_MIN, PARALLEL_MIN+255, PARALLEL_MIN+256, MAX};
+    for (int s = 0; s < 5; ++s) {
+        int n = sizes[s];
+        int starts[] = {0, 256, n/32, n/2, n-1, n};
+        for (int z = 0; z < 6; ++z) {
+            for (int i = 0; i < n; ++i) {
+                Body *b = items[i] = reverse[n-1-i] = storage + i;
+                int match = i >= starts[z] && (i-starts[z]) % 701 == 0;
+                b->words[FLAGS/4] = match ? 2 : i & 3;
+                b->words[0x118/4] = match ? 2 : (i/4) & 2;
+                b->words[0xf8/4] = match ? 1 : 2;
+            }
+            List list = {.items = items, .count = n};
+            dispatches = 0;
+            size_t length = old_activation(&list, old) - old;
+            if (new_activation(&list, new) != new + length || dispatches != (n >= PARALLEL_MIN) ||
+                memcmp(old, new, length * sizeof *old)) exit(4);
+            for (int mode = 0; mode <= 5; ++mode) {
+                UpdateWorld a = {.count=n, .items=(unsigned char **)items,
+                                 .mode=mode, .force=(mode == 2), .alternate=(unsigned char **)reverse};
+                UpdateWorld b = a;
+                unsigned saved = storage[n-1].words[0xf8/4];
+                old_update(&a);
+                storage[n-1].words[0xf8/4] = saved;
+                new_update(&b);
+                if (a.count != b.count || a.items != b.items || a.seen != b.seen ||
+                    memcmp(a.order, b.order, sizeof a.order)) exit(5);
+                storage[n-1].words[0xf8/4] = saved;
+            }
+        }
+    }
+    parallel_for = NULL;
+    free(storage); free(items); free(old); free(new); free(reverse);
+    puts("Parallel scans matched callback order on 30 kinematic and 180 bounds cases.");
 }

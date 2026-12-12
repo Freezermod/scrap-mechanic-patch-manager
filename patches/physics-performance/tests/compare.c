@@ -122,6 +122,7 @@ int main(void)
     check_updates();
     check_scatter();
     check_parallel();
+    check_searches();
     if (__builtin_cpu_supports("avx") && __builtin_cpu_supports("fma")) {
         for (int i = 0; i < 250000; i++)
             check_solver(i);

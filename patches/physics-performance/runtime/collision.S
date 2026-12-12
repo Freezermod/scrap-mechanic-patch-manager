@@ -255,17 +255,19 @@ islands_address:
 .Linitialized:
 islands_end:
 
-/* Kinematic flag first. Most objects fail it, avoiding a separate
- * cache line for the type. Preserve all three tests and callback order. */
-.global activation_code, activation_end
+/* RCX still holds the world at this point. Find the first candidate
+ * before invoking any callbacks. Re-read the array for all later bodies. */
+.global activation_code, activation_end, activation_address
 activation_code:
-    mov rax, [rsi+0x18]
-    lea edi, [rbx+80]
-    cmp edi, [rsi+12]
-    jae .Lcurrent
-    mov rdi, [rax+rdi*8]
-    prefetcht0 [rdi+0xe8]
+    .byte 0x48,0xb8
+activation_address:
+    .quad 0
+    call rax
+    mov ebx, eax
+    cmp ebx, [rsi+12]
+    jge .Ldone
 .Lcurrent:
+    mov rax, [rsi+0x18]
     mov rcx, [rax+rbx*8]
     test byte ptr [rcx+0xe8], 2
     jz .Lnext
@@ -280,7 +282,8 @@ activation_code:
 .Lnext:
     inc ebx
     cmp ebx, [rsi+12]
-    jl activation_code
+    jl .Lcurrent
+.Ldone:
     .org activation_code+0x48, 0x90
 activation_end:
 
