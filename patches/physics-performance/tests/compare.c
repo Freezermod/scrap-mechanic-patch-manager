@@ -113,10 +113,12 @@ static int order(const void *a, const void *b)
 }
 
 #include "scene.h"
+#include "update.h"
 
 int main(void)
 {
     check_lists();
+    check_updates();
     check_scatter();
     if (__builtin_cpu_supports("avx") && __builtin_cpu_supports("fma")) {
         for (int i = 0; i < 250000; i++)
@@ -162,6 +164,7 @@ int main(void)
         }
     }
     benchmark_scene();
+    benchmark_updates();
     for (int i = 0; i < 4; i++)
         qsort(times[i], RUNS, sizeof(double), order);
     for (int i = 0; i < 4; i += 2)

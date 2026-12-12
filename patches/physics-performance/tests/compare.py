@@ -56,6 +56,16 @@ with tempfile.TemporaryDirectory() as folder:
                 checked.add(rva)
                 code = packed[symbols[name + "_code"]:symbols[name + "_end"]]
                 assert len(code) == size or (rva == "0xcf2bf5" and len(code) == size - 1)
+                if name == "update":
+                    # Validate the game CALL and the replacement LEA passed to
+                    # the helper. Both must address the same update function.
+                    assert routine[start+0x2d] == 0xe8
+                    original = int(rva, 16) + 0x32 + struct.unpack_from("<i", routine, start+0x2e)[0]
+                    assert code[:6] == bytes.fromhex("4889d9488d15")
+                    callback = int(rva, 16) + 10 + struct.unpack_from("<i", code, 6)[0]
+                    assert original == callback == 0xcab9e0
+                    assert symbols["update_address"] - symbols["update_code"] == 12
+                    assert code[10:22] == bytes.fromhex("48b8") + bytes(8) + bytes.fromhex("ffd0")
                 if name == "workers":
                     # Replace only the indirect processor count call with mov eax, 8 and a nop.
                     assert routine[start:start+2] == b"\xff\x15"

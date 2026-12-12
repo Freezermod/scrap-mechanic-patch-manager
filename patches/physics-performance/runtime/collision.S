@@ -1,5 +1,5 @@
 /* 0.7.3.776, x86-64. Each block runs in its existing frame. All local
- * branches resolve at assembly time. Nothing calls back into the DLL. */
+ * branches resolve at assembly time. Only the bounds scan calls back into the DLL. */
 .intel_syntax noprefix
 .text
 
@@ -476,3 +476,18 @@ workers_code:
     mov eax, 8
     nop
 workers_end:
+
+/* Pass the original update callback as argument two. The installer fills
+ * in the DLL function address after checking the instruction boundaries. */
+.global update_code, update_end, update_address
+update_code:
+    mov rcx, rbx
+    lea rdx, [rip+0x52] /* original callback at 0xcab9e0 */
+    .byte 0x48, 0xb8 /* movabs rax, imm64 */
+update_address:
+    .quad 0
+    call rax
+    jmp .Lbounds_done
+    .org update_code+0x3d,0x90
+.Lbounds_done:
+update_end:

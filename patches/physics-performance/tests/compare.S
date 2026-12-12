@@ -247,3 +247,33 @@ activation old_activation, 0xcf89f1.bin, 0x39
 activation new_activation, activation_code.bin, 0x3c
 routine old_scatter
 routine new_scatter
+
+.text
+/* Invoke both loop bodies with a test callback in place of the game's
+ * bounds update. The wrapper reserves the Windows ABI shadow space. */
+.macro walk name, original
+.global \name
+\name:
+    push rbx
+    push rsi
+    push rdi
+    sub rsp,32
+    mov rbx,rdi
+.if \original
+    .incbin "0xcab984.bin",0,0x2d
+    call record_update
+    .incbin "0xcab984.bin",0x32
+.else
+    .incbin "update_code.bin",0,3
+    lea rdx,[rip+record_update]
+    lea rax,[rip+update_bounds]
+    .incbin "update_code.bin",20
+.endif
+    add rsp,32
+    pop rdi
+    pop rsi
+    pop rbx
+    ret
+.endm
+walk old_update,1
+walk new_update,0

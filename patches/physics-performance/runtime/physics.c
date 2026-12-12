@@ -2,8 +2,11 @@
 #include <windows.h>
 #include <stdint.h>
 #include <string.h>
+#include "bodies.h"
 
 #define BLOCK(name) extern const BYTE name##_code[], name##_end[]
+BLOCK(update);
+extern const BYTE update_address[];
 BLOCK(tree);
 BLOCK(workers);
 BLOCK(expand);
@@ -21,6 +24,7 @@ typedef struct {
 } Region;
 
 static const Region regions[] = {
+    {0xcab960, 0x7b, 0xe6f221fb},
     {0x7ac010, 0x3fb, 0x022d6c5d},
     {0xcc9b00, 0x1fc9, 0xf439d55e},
     {0xcf26f0, 0x77c, 0xf6f4e941},
@@ -37,6 +41,7 @@ typedef struct {
 
 #define EDIT(name, rva, size) {rva, size, name##_code, name##_end}
 static const Edit edits[] = {
+    EDIT(update, 0xcab984, 0x3d),
     EDIT(workers, 0x7ac03f, 6),
     EDIT(tree, 0xcc9bd6, 0x2a9),
     EDIT(expand, 0xcc9f65, 0x107),
@@ -104,6 +109,7 @@ static void install(BYTE *game)
         if (length != edit->size && !(edit->rva == 0xcf2bf5 && length == 33)) return;
     }
 
+    if ((uintptr_t)update_address - (uintptr_t)update_code != 12) return;
     // Some routines share a page. Restore protections in reverse order, also
     // when any request fails before the first write.
     const BOOL cap_workers = use_physical_cores();
@@ -115,11 +121,20 @@ static void install(BYTE *game)
                             &previous[protected])) goto restore;
         ++protected;
     }
+    // The new scan calls into this module. Keep it loaded until process exit.
+    HMODULE pinned;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+                            (LPCWSTR)update_code, &pinned)) goto restore;
     for (size_t i = 0; i < ARRAYSIZE(edits); ++i) {
         const Edit *edit = &edits[i];
         size_t length = (uintptr_t)edit->end - (uintptr_t)edit->start;
         if (edit->start == workers_code && !cap_workers) continue;
         memcpy(game + edit->rva, edit->start, length);
+        if (edit->start == update_code) {
+            uintptr_t address = (uintptr_t)update_bounds;
+            size_t offset = (uintptr_t)update_address - (uintptr_t)update_code;
+            memcpy(game + edit->rva + offset, &address, sizeof address);
+        }
         // One COMISS uses an extended XMM register and occupies an extra byte.
         if (length < edit->size) game[edit->rva + length] = 0x90;
         FlushInstructionCache(GetCurrentProcess(), game + edit->rva, edit->size);
