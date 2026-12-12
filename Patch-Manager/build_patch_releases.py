@@ -10,6 +10,11 @@ from patch_sources import BUNDLED, BUNDLED_VERSION, PROJECT, REPOSITORY, release
 
 # These can be installed through Patch sources without changing the stable AppImage.
 OPTIONAL = {
+    "gravity-tool": (
+        "Gravity Tool",
+        "Move, rotate, snap and freeze creations. Enable Gravity Tool in the Creative world mod list.",
+        ("game", "user_data"), "gravity_tool.py",
+    ),
     "renderer-performance": (
         "Renderer Performance (experimental)",
         "Accelerates visibility checks for camera and shadow rendering on AVX2 CPUs. Requires SM-DLL-Injector 1.8 and game 0.7.3.776.",
@@ -29,6 +34,7 @@ OPTIONAL = {
 RELEASES = {**BUNDLED, **OPTIONAL}
 
 PAYLOADS = {
+    "gravity-tool": ("gravity_tool.py", "game-mod"),
     "renderer-performance": ("renderer_performance.py", "runtime/RendererPerformance.dll"),
     "physics-performance": ("physics_performance.py", "runtime/PhysicsPerformance.dll"),
     "slim-connect-tool": ("slim_connect_tool.py", "overlay_patch.py", "opacity_shaders.py",
@@ -44,6 +50,9 @@ PAYLOADS = {
 
 def package_files(patch):
     root = PROJECT / "patches" / patch
+    if patch == "gravity-tool":
+        for name in ("noclip_patch.py", "runtime/NoclipLuaProxy.dll"):
+            yield root.parent / "noclip" / name, Path("shared") / name
     for name in PAYLOADS[patch]:
         source = root / name
         if not source.exists():

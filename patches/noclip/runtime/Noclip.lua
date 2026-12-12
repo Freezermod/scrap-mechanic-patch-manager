@@ -7,7 +7,7 @@ local settingsKey, alternateSettingsKey = 118, 119
 local api = {
     forward = { "Forward", 87 }, back = { "Backward", 83 },
     left = { "StrafeLeft", 65 }, right = { "StrafeRight", 68 },
-    up = { "Jump", 32 }, down = { "Crawl", 17 }, sprint = { "Sprint", 16 }
+    up = { "Jump", 32 }, slow = { "Crawl", 17 }, sprint = { "Sprint", 16 }
 }
 local keyNames = {
     SPACE = 32, SHIFT = 16, CTRL = 17, CONTROL = 17, ALT = 18, TAB = 9,
@@ -207,10 +207,10 @@ local function flightVelocity(state, available)
     local right = forward:cross(up)
     if right:length() > 0.001 then right = right:normalize() end
     local motion = forward * (down("forward") - down("back"))
-        + right * (down("right") - down("left")) + up * (down("up") - down("down"))
+        + right * (down("right") - down("left")) + up * down("up")
     if motion:length() <= 0.001 then return sm.vec3.new(0, 0, 0) end
 
-    local speed = state.baseSpeed * (down("sprint") == 1 and 2 or 1)
+    local speed = state.baseSpeed * (down("slow") == 1 and 0.35 or down("sprint") == 1 and 2 or 1)
     return motion:normalize() * speed
 end
 

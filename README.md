@@ -4,6 +4,7 @@ The Linux x86-64 AppImage bundles Patch Manager, its local MCP server, and four 
 
 - [Patch Manager setup and updates](Patch-Manager/README.md)
 - [Noclip controls](Patch-Manager/README.md#noclip)
+- [Gravity Tool for Creative mode](patches/gravity-tool/README.md)
 - [Networking Fix for multiplayer clients](Patch-Manager/README.md#networking-fix)
 - [Experimental Multiplayer Sync and ping meter](patches/multiplayer-sync/README.md)
 - [Experimental Physics Performance and benchmark](patches/physics-performance/README.md)

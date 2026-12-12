@@ -1,0 +1,19 @@
+{
+  "lodList": [
+    {
+      "mesh": "$CONTENT_DATA/Objects/GravityTool/GravityTool.dae",
+      "subMeshList": [
+        {
+          "textureList": [
+            "$CONTENT_DATA/Objects/GravityTool/gravity_dif.tga",
+            "$CONTENT_DATA/Objects/GravityTool/gravity_asg.tga",
+            "$CONTENT_DATA/Objects/GravityTool/gravity_nor.tga"
+          ],
+          "color": "ffffff",
+          "material": "DifAsgNor"
+        }
+      ],
+      "maxViewDistance": 1000.0
+    }
+  ]
+}

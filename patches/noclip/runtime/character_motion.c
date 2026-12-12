@@ -28,6 +28,15 @@ typedef void (*RegisterMethods)(lua_State *, const char *, const LuaMethod *);
 
 enum {
     GAME_TIMESTAMP = 0x675841f5,
+    LOCAL_PLAYER_METHODS = 0xf39600,
+    STOCK_GET_DIRECTION = 0x465c00,
+    STOCK_GET_MOUSE_DELTA = 0x467ce0,
+    LOCAL_PLAYER = 0x12675a8,
+    LOOK_ANGLES = 0x28,
+    INPUT_SLOTS = 0xf85fb0,
+    STOCK_KEY_DOWN = 0x40fbb0,
+    STOCK_SCROLL = 0x410460,
+    STOCK_LOOK = 0x4106c0,
     CHARACTER_METHODS = 0xf442b0,
     CHARACTER_FROM_LUA = 0x561ea0,
     CHECK_SERVER_CONTEXT = 0x55d520,
@@ -79,6 +88,102 @@ static int (*lua_boolean)(lua_State *, int);
 static void (*lua_push_bool)(lua_State *, int);
 static void (*lua_push_integer)(lua_State *, ptrdiff_t);
 static bool motion_available;
+static bool rotation_available;
+
+// Gravity Tool opts in only while grabbing. Preserve the stock per-frame
+// mouse delta (including sensitivity and inversion) but leave the view angles
+// and accumulated camera movement untouched when rotating a creation.
+typedef bool (*InputHandler)(BYTE *, const int *);
+static InputHandler stock_look, stock_scroll, stock_key_down;
+static volatile LONG64 drag_expires;
+static volatile LONG wheel, allow_rotation;
+
+static bool focused(void)
+{
+    DWORD pid = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    return pid == GetCurrentProcessId();
+}
+
+static bool focused_drag(void)
+{
+    return focused() && (GetAsyncKeyState(VK_LBUTTON) & 0x8000);
+}
+
+static int gravity_escape(lua_State *lua)
+{
+    if (!check_server(false)) return 0;
+    lua_push_bool(lua, focused() && (GetAsyncKeyState(VK_SPACE) & 0x8000));
+    return 1;
+}
+
+static bool dragging(BYTE *player)
+{
+    return GetTickCount64() < (ULONGLONG)InterlockedCompareExchange64(&drag_expires, 0, 0)
+        && player == *(BYTE **)(game + LOCAL_PLAYER) && focused_drag();
+}
+
+// Reserve E only during an object drag. In particular, never pass a
+// rotate press through to a switch or seat under the aiming reticle.
+// Key releases always take the normal path.
+static bool tool_key_down(BYTE *player, const int *event)
+{
+    if (event[1] == 'E' && allow_rotation && dragging(player)) return true;
+    return stock_key_down(player, event);
+}
+
+static bool tool_look(BYTE *player, const int *event)
+{
+    if (!allow_rotation || !dragging(player) || !(GetAsyncKeyState('E') & 0x8000))
+        return stock_look(player, event);
+    double view[4];
+    memcpy(view, player + LOOK_ANGLES, sizeof view);
+    bool handled = stock_look(player, event);
+    memcpy(player + LOOK_ANGLES, view, sizeof view);
+    return handled;
+}
+
+static bool tool_scroll(BYTE *player, const int *event)
+{
+    if (!dragging(player) || (GetAsyncKeyState(VK_MENU) & 0x8000))
+        return stock_scroll(player, event);
+    if (event[0]) InterlockedExchangeAdd(&wheel, event[0] > 0 ? 1 : -1);
+    return true;
+}
+
+static bool install_tool_input(void)
+{
+    InputHandler *slots = (InputHandler *)(game + INPUT_SLOTS);
+    if ((BYTE *)slots[0] != game + STOCK_KEY_DOWN ||
+        (BYTE *)slots[4] != game + STOCK_SCROLL || (BYTE *)slots[5] != game + STOCK_LOOK)
+        return false;
+    DWORD protection, previous;
+    if (!VirtualProtect(slots, 6 * sizeof(*slots), PAGE_READWRITE, &protection)) return false;
+    stock_key_down = slots[0];
+    stock_scroll = slots[4];
+    stock_look = slots[5];
+    InterlockedExchangePointer((void *volatile *)&slots[4], (void *)tool_scroll);
+    InterlockedExchangePointer((void *volatile *)&slots[5], (void *)tool_look);
+    InterlockedExchangePointer((void *volatile *)&slots[0], (void *)tool_key_down);
+    VirtualProtect(slots, 6 * sizeof(*slots), protection, &previous);
+    return true;
+}
+
+static int gravity_input(lua_State *lua)
+{
+    if (!check_server(false) || lua_top(lua) != 2) return 0;
+    bool active = lua_boolean(lua, 1) && focused_drag();
+    if (active && !stock_scroll && !install_tool_input()) return 0;
+    bool rotate = active && lua_boolean(lua, 2);
+    InterlockedExchange(&allow_rotation, rotate);
+    // A missing release, disconnect or script error cannot leave input captured.
+    InterlockedExchange64(&drag_expires, active ? GetTickCount64() + 150 : 0);
+    LONG steps = InterlockedExchange(&wheel, 0);
+    lua_push_bool(lua, rotate && (GetAsyncKeyState('E') & 0x8000));
+    lua_push_bool(lua, active && (GetAsyncKeyState(VK_SHIFT) & 0x8000));
+    lua_push_integer(lua, active ? steps : 0);
+    return 3;
+}
 
 static BYTE *controller_ghost(BYTE *controller)
 {
@@ -272,6 +377,13 @@ static BOOL CALLBACK initialize(PINIT_ONCE once, PVOID parameter, PVOID *context
         get_interactable = (GetCharacter)(game + INTERACTABLE_FROM_LUA);
     }
 
+    const LuaMethod *player = (const LuaMethod *)(game + LOCAL_PLAYER_METHODS);
+    static const BYTE look_code[] = {0xf2, 0x0f, 0x10, 0x47, 0x28, 0x66, 0x0f, 0x5a, 0xc0};
+    rotation_available = lua_push_integer && nt->OptionalHeader.SizeOfImage >= LOCAL_PLAYER + sizeof(void *) &&
+        (BYTE *)player[3].function == game + STOCK_GET_DIRECTION &&
+        (BYTE *)player[24].function == game + STOCK_GET_MOUSE_DELTA &&
+        !memcmp(game + 0x40dd3b, look_code, sizeof look_code);
+
     ControllerStep *slot = (ControllerStep *)(game + CONTROLLER_VTABLE + sizeof(void *));
     const LuaMethod *methods = (const LuaMethod *)(game + CHARACTER_METHODS);
     if ((BYTE *)*slot != game + CONTROLLER_STEP ||
@@ -294,6 +406,14 @@ void luaL_register(lua_State *lua, const char *library, const LuaMethod *methods
 {
     if (!InitOnceExecuteOnce(&initialize_once, initialize, NULL, NULL) || !register_methods) return;
     register_methods(lua, library, methods);
+    if (rotation_available && methods == (const LuaMethod *)(game + LOCAL_PLAYER_METHODS)) {
+        static const LuaMethod rotation_methods[] = {
+            {"gravityInput", gravity_input},
+            {"gravityEscape", gravity_escape},
+            {NULL, NULL}
+        };
+        register_methods(lua, NULL, rotation_methods);
+    }
     if (motion_available && methods == (const LuaMethod *)(game + CHARACTER_METHODS)) {
         static const LuaMethod flight_methods[] = {
             {"setNoclipVelocity", set_flight_velocity},

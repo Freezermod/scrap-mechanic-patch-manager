@@ -1,0 +1,11 @@
+{
+    "toolList": [
+        {
+            "uuid": "a8df14c6-490e-42d1-af40-c56758f9f20c",
+            "name": "GravityTool",
+            "previewRenderable": "$CONTENT_DATA/Objects/GravityTool/GravityTool_preview.rend",
+            "previewRotation": [-1, 0, 0, 0, 0, 1, 0, 1, 0],
+            "script": { "file": "$CONTENT_DATA/Scripts/GravityTool.lua", "class": "GravityTool" }
+        }
+    ]
+}

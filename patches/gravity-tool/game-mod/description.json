@@ -1,0 +1,9 @@
+{
+    "name": "Gravity Tool",
+    "description": "Move, rotate, snap and hold creations in place in Creative mode.",
+    "type": "Blocks and Parts",
+    "localId": "1730bd20-f186-4101-a9d8-829f8526a5da",
+    "version": 1,
+    "custom_icons": true,
+    "allow_add_mods": true
+}

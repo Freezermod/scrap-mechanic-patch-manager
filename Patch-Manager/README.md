@@ -49,11 +49,15 @@ In Patch Manager 1.0.0, select **Patch sources → Add a patch**, paste the foll
 https://raw.githubusercontent.com/Freezermod/scrap-mechanic-patch-manager/main/updates/networking-fix.json
 ```
 
+## Gravity Tool
+
+[Gravity Tool](../patches/gravity-tool/README.md) is a separate Creative mod available through **Patch sources**. It shares a Lua runtime with Noclip and MCP. Update Noclip to 1.1.0 or newer if you use either patch. You can enable the tool with flight disabled.
+
 ## Noclip
 
 Enable **Noclip** before starting Scrap Mechanic. For multiplayer, the host and each guest who wants to fly need to apply the updated Noclip patch to their own installations. The host runs flight physics, and each player uses their own controls and settings menu. Noclip supports worlds that use the standard Creative or Survival player scripts.
 
-Press **V** to toggle flight, or choose another **Toggle key** in the Noclip row of Patch Manager. Your movement bindings steer. **Jump** rises, **Crouch** descends, and **Sprint** doubles the speed. Press **F7** in-game to adjust the base speed or click **Toggle key** and press a new letter or function key. Settings are saved per player in the world. If you set the toggle key to F7, the settings popup uses F8. The Patch Manager key is the default for worlds where you have not set a key in-game. If Q or Z still fail on an AZERTY keyboard, set **Movement keys** to **AZERTY** in the F7 menu.
+Press **V** to toggle flight, or choose another **Toggle key** in the Noclip row of Patch Manager. Your movement bindings steer. **Jump** rises, **Crouch** (Ctrl) slows flight to 35% of base speed, and **Sprint** doubles the speed. Crouch takes priority when both are held. Look down and move forward to descend. Press **F7** in-game to adjust the base speed or click **Toggle key** and press a new letter or function key. Settings are saved per player in the world. If you set the toggle key to F7, the settings popup uses F8. The Patch Manager key is the default for worlds where you have not set a key in-game. If Q or Z still fail on an AZERTY keyboard, set **Movement keys** to **AZERTY** in the F7 menu.
 
 Flight moves the player through the character controller, so the game handles FOV, camera modes, and building aim. The patch targets Scrap Mechanic 0.7.3.776 and installs independently of Slim Connect Tool. If the built runtime is missing, use an x86-64 MinGW-w64 toolchain and run `python ../patches/noclip/runtime/build.py "/path/to/Scrap Mechanic/Release/lua51.dll"` against the stock DLL before enabling the patch.
 

@@ -57,11 +57,11 @@ def atomic_write(path, data, mode=None):
             staging.unlink(missing_ok=True)
 
 
-def configure_noclip(game, action, key=None):
+def configure_noclip(game, action, key=None, *, profile=None):
     if not (game / "Release" / "ScrapMechanic.exe").is_file():
         raise ValueError("Choose the Scrap Mechanic folder containing Release/ScrapMechanic.exe.")
     if action == "status":
-        return apply_noclip(game, action)
+        return apply_noclip(game, action, profile=profile)
 
     from filelock import FileLock, Timeout
 
@@ -69,12 +69,12 @@ def configure_noclip(game, action, key=None):
     data.mkdir(parents=True, exist_ok=True)
     try:
         with FileLock(data / "install.lock", timeout=0):
-            return apply_noclip(game, action, key)
+            return apply_noclip(game, action, key, profile=profile)
     except Timeout as error:
         raise ValueError("Another Patch Manager is changing Noclip.") from error
 
 
-def apply_noclip(game, action, key=None):
+def apply_noclip(game, action, key=None, *, profile=None):
     library = game / "Release" / "lua51.dll"
     original = game / "Release" / "ScrapNoclipLuaOriginal.dll"
     player_script = game / "Data" / "Scripts" / "game" / "BasePlayer.lua"
@@ -91,6 +91,7 @@ def apply_noclip(game, action, key=None):
     has_runtime = False
     installed = json.loads(manifest.read_text()) if manifest.is_file() else {}
     mcp_enabled = bool(installed.get("mcp"))
+    gravity = set(installed.get("gravity", []))
     if not is_stock:
         if sha256(library_data) not in installed.get("known", []):
             raise ValueError("The shared patch runtime requires the stock Lua library from Scrap Mechanic 0.7.3.776.")
@@ -98,7 +99,7 @@ def apply_noclip(game, action, key=None):
             raise ValueError("The stock Lua runtime backup is missing or has changed.")
         has_runtime = True
 
-    if action in ("enable", "enable_mcp"):
+    if action in ("enable", "enable_mcp", "enable_gravity"):
         payload = RUNTIME / "NoclipLuaProxy.dll"
         if not payload.is_file():
             raise ValueError("Build NoclipLuaProxy.dll with noclip/runtime/build.py first.")
@@ -119,28 +120,34 @@ def apply_noclip(game, action, key=None):
                 atomic_write(player_script, patched, stat.S_IMODE(player_script.stat().st_mode))
             legacy_script.unlink(missing_ok=True)
             has_hook = True
-        else:
+        elif action == "enable_mcp":
             mcp_enabled = True
+        else:
+            gravity.add(profile)
         proxy = payload.read_bytes()
         # Keep the previous runtime hash recoverable until replacement succeeds.
         known = {sha256(proxy)}
         if has_runtime:
             known.add(sha256(library_data))
-        atomic_write(manifest, json.dumps({"known": sorted(known), "mcp": mcp_enabled}).encode())
+        atomic_write(manifest, json.dumps({**installed, "known": sorted(known), "mcp": mcp_enabled,
+                                           "gravity": sorted(gravity)}).encode())
         if proxy != library_data:
             atomic_write(library, proxy, mode)
         has_runtime = True
-    elif action in ("disable", "disable_mcp"):
+    elif action in ("disable", "disable_mcp", "disable_gravity"):
         if action == "disable":
             if has_hook:
                 atomic_write(player_script, base_player, stat.S_IMODE(player_script.stat().st_mode))
             for path in (legacy_script, settings_layout, data / "input.json"):
                 path.unlink(missing_ok=True)
             has_hook = False
+        elif action == "disable_gravity":
+            gravity.discard(profile)
+            atomic_write(manifest, json.dumps({**installed, "gravity": sorted(gravity)}).encode())
         elif mcp_enabled:
             mcp_enabled = False
             atomic_write(manifest, json.dumps({**installed, "mcp": False}).encode())
-        if has_runtime and not has_hook and not mcp_enabled:
+        if has_runtime and not has_hook and not mcp_enabled and not gravity:
             atomic_write(library, original.read_bytes(), stat.S_IMODE(library.stat().st_mode))
             has_runtime = False
     elif action == "bind":
@@ -149,6 +156,8 @@ def apply_noclip(game, action, key=None):
         atomic_write(binding, json.dumps({"key": key, "virtual_key": KEY_CODES[key]}).encode())
 
     result = {"enabled": has_runtime and has_hook, "binding": read_key(binding)}
+    if profile and profile in gravity and has_runtime:
+        result["gravity_input"] = True
     if has_runtime and mcp_enabled:
         result["native_gate_settings"] = True
     return result

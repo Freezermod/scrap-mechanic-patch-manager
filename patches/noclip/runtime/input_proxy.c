@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <string.h>
 #include <wchar.h>
 
 static volatile LONG stopping;
@@ -49,6 +50,26 @@ static bool write_input(const wchar_t *path, const wchar_t *temporary, ULONGLONG
     return ok && MoveFileExW(temporary, path, MOVEFILE_REPLACE_EXISTING);
 }
 
+// The shared Lua runtime can also be installed for Gravity Tool or MCP alone.
+// Their native callbacks do not need Noclip's keyboard polling or input file.
+static bool flight_installed(const wchar_t *directory)
+{
+    wchar_t script[MAX_PATH];
+    swprintf(script, MAX_PATH, L"%ls\\..\\Data\\Scripts\\game\\BasePlayer.lua", directory);
+    FILE *source = _wfopen(script, L"rb");
+    if (!source) return false;
+    char line[256];
+    bool found = false;
+    while (fgets(line, sizeof line, source)) {
+        if (strstr(line, "-- BEGIN Scrap Mechanic Patch Manager: Noclip")) {
+            found = true;
+            break;
+        }
+    }
+    fclose(source);
+    return found;
+}
+
 static DWORD WINAPI poll_input(LPVOID unused)
 {
     (void)unused;
@@ -60,6 +81,7 @@ static DWORD WINAPI poll_input(LPVOID unused)
     if (!separator) return 0;
     *separator = L'\0';
     if (wcslen(path) + 57 >= MAX_PATH) return 0;
+    if (!flight_installed(path)) return 0;
     DWORD pid = GetCurrentProcessId();
     swprintf(temporary, MAX_PATH, L"%ls\\..\\Data\\ScrapNoclip\\input-%lu.tmp", path, pid);
     wcscat(path, L"\\..\\Data\\ScrapNoclip\\input.json");
