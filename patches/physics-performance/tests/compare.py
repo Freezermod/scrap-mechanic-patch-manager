@@ -32,6 +32,13 @@ with tempfile.TemporaryDirectory() as folder:
     with game.open("rb") as exe:
         if not supported_build(exe):
             sys.exit("Expected original 0.7.3.776 routines")
+        # The dispatch hook swaps a vtable entry. Check the on-disk
+        # target separately from the instruction edits and their hashes.
+        slot = int(re.search(r"void \*\*slot = \(void \*\*\)\(game \+ (0x\w+)\)", source)[1], 16)
+        target = int(re.search(r"void \*expected = game \+ (0x\w+)", source)[1], 16)
+        exe.seek(slot - 0xe00)  # .rdata
+        assert struct.unpack("<Q", exe.read(8))[0] == 0x140000000 + target
+        assert any(base <= target < base + length for base, (length, _) in fingerprints.items())
         # compare.S relocates RIP-relative constants from .rdata into
         # the harness. Check the original values at each load site.
         for displacement, expected in (
@@ -116,3 +123,5 @@ with tempfile.TemporaryDirectory() as folder:
     run("gcc", "-O2", "-Wall", "-Wextra", "-Werror", tests / "compare.c", tests / "compare.S",
         "-o", "compare", "-lm", "-pthread")
     run("./compare")
+    run("gcc", "-O2", "-Wall", "-Wextra", "-Werror", tests / "groups.c", "-o", "groups", "-pthread")
+    run("./groups")

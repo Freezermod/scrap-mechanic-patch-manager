@@ -5,6 +5,7 @@
 #include "islands.h"
 #include "scan.h"
 #include "bodies.h"
+#include "groups.h"
 
 #define BLOCK(name) extern const BYTE name##_code[], name##_end[]
 BLOCK(update);
@@ -33,7 +34,7 @@ typedef struct {
     DWORD rva, size, fingerprint;
 } Region;
 
-// Only the existing scheduler entry is checked without being modified.
+// The scheduler and solver dependencies are checked but never rewritten.
 enum { SCHEDULER_RVA = 0xca2210 };
 static const Region regions[] = {
     {0xcdd080, 0x2f8, 0xca1b469b},
@@ -41,7 +42,6 @@ static const Region regions[] = {
     {0xca3220, 0x47f, 0x29b8458b},
     {0xca2ee0, 0x1eb, 0xc627d2dd},
     {0xcde6b0, 0x19b8, 0x280e99f3},
-    {0xca2210, 0x27, 0x08d5d094},
     {0xcab960, 0x7b, 0xe6f221fb},
     {0x7ac010, 0x3fb, 0x022d6c5d},
     {0xcc9b00, 0x1fc9, 0xf439d55e},
@@ -50,6 +50,13 @@ static const Region regions[] = {
     {0xcf89d0, 0x80, 0xf5764d7e},
     {0xcee2a0, 0x15e, 0x3cf2381c},
     {0xcee880, 0x104, 0x7e7038b6},
+    {0xca2210, 0x27, 0x08d5d094},
+    {0xa5b7d0, 0x2867, 0xdc36009a},
+    {0xcf20d0, 0x12c, 0x8e170e09},
+    {0xcf4510, 0x110, 0x4ff28747},
+    {0xcec140, 0x28, 0x91ac2730},
+    {0xced180, 0x60, 0x93aa7f96},
+    {0xceeec0, 0x91a, 0x6bace70b},
 };
 
 typedef struct {
@@ -113,6 +120,20 @@ static BOOL use_physical_cores(void)
     return cores == 8 && seen == process;
 }
 
+// The pool owns the workers. Only change its dispatch slot if it still
+// points directly at the supported implementation.
+static void install_groups(BYTE *game)
+{
+    if (!parallel_for || GetEnvironmentVariableW(L"SM_PHYSICS_SERIAL_GROUPS", NULL, 0)) return;
+    void **slot = (void **)(game + 0xfaee30);
+    void *expected = game + 0xa5b880;
+    DWORD previous, unused;
+    if (*slot != expected || !VirtualProtect(slot, sizeof *slot, PAGE_READWRITE, &previous)) return;
+    original_solve = (SolveGroup)expected;
+    InterlockedCompareExchangePointer(slot, (void *)solve_group, expected);
+    VirtualProtect(slot, sizeof *slot, previous, &unused);
+}
+
 static void install(BYTE *game)
 {
     const IMAGE_DOS_HEADER *dos = (const IMAGE_DOS_HEADER *)game;
@@ -148,10 +169,7 @@ static void install(BYTE *game)
     size_t protected = 0;
     while (protected < ARRAYSIZE(regions)) {
         const Region *r = &regions[protected];
-        if (r->rva == SCHEDULER_RVA) {
-            ++protected;
-            continue;
-        }
+        if (r->rva == SCHEDULER_RVA) break;
         if (!VirtualProtect(game + r->rva, r->size, PAGE_EXECUTE_READWRITE,
                             &previous[protected])) goto restore;
         ++protected;
@@ -188,10 +206,10 @@ static void install(BYTE *game)
         if (length < edit->size) game[edit->rva + length] = 0x90;
         FlushInstructionCache(GetCurrentProcess(), game + edit->rva, edit->size);
     }
+    install_groups(game);
 restore:
     while (protected) {
         const Region *r = &regions[--protected];
-        if (r->rva == SCHEDULER_RVA) continue;
         DWORD unused;
         VirtualProtect(game + r->rva, r->size, previous[protected], &unused);
     }
