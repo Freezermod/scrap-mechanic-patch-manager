@@ -1,6 +1,6 @@
 # Physics Performance (experimental)
 
-This optional patch targets Scrap Mechanic 0.7.3.776 on x86-64. Version 0.8.0 speeds up the geometry calculations used to check individual shapes for contact. Results depend on the scene and CPU.
+This optional patch targets Scrap Mechanic 0.7.3.776 on x86-64. Version 0.9.0 lets the game solve independent mechanisms in parallel when their collision bounds overlap. Results depend on the scene and CPU.
 
 ## Installation
 
@@ -10,11 +10,25 @@ Close the game. The patch uses SM-DLL-Injector 1.8, which the Networking Fix ins
 https://raw.githubusercontent.com/Freezermod/scrap-mechanic-patch-manager/main/updates/physics-performance.json
 ```
 
-The installer checks the game routines and loader before installing `Release/DLLModules/PhysicsPerformance.dll`. The module checks all 14 code regions again at startup and skips the changes if they differ. The game executable and saves stay untouched. Close the game and select **Disable** to remove the module. Other modules and the shared loader remain installed.
+The installer checks the game routines and loader before installing `Release/DLLModules/PhysicsPerformance.dll`. The module checks all 20 code regions again at startup and skips the changes if they differ. The game executable and saves stay untouched. Close the game and select **Disable** to remove the module. Other modules and the shared loader remain installed.
 
 For a comparison, load the same busy scene with the patch disabled and enabled. Restart between runs. Keep the camera, physics quality and other patches fixed. Compare tick rate and FPS for the same moving mechanism over a minute each, after the world has loaded. Smart mode can change settings during a run, so a fixed quality is easier to compare. Check for changes in motion or contacts too.
 
 ## What changes
+
+### Independent mechanisms in the same island
+
+The game can put two nearby creations into one physics island because their outer bounds overlap. In one train scene the solver received a single group of 277 bodies. At a sampled step, none of its 5,440 contact records connected the two trains. Solving that group on one worker left other workers waiting.
+
+On fixed Simple levels, version 0.9.0 checks the solver input after the game has performed collision detection and wakeups. For a large group it follows the endpoints of all supplied joints and contact manifolds, including manifolds with no current points. Static ground can support both creations. Every connected set of moving bodies stays together. When two substantial independent batches exist, the game's scheduler can run the original solver on them concurrently. Each batch keeps the original order of its bodies, contacts and joints. Nothing about the partition is saved for the next step.
+
+The new path considers 48 to 1,024 bodies, at least 16 joints and at most 32,768 entries in each link list. Each resulting batch needs at least 16 bodies, one joint and one contact record. Smart mode, custom iteration overrides, unfamiliar endpoints, kinematic platforms and unsupported solver options retain the original group. A real contact between two trains can still make the group expensive. No distance cutoff is applied and no collision checks are skipped.
+
+To disable just this optimization for troubleshooting, use this Steam launch option and restart the game.
+
+```text
+SM_PHYSICS_SERIAL_GROUPS=1 %command%
+```
 
 ### Individual shapes
 
@@ -67,9 +81,30 @@ The patch retains the packed SSE2 math and other optimizations from earlier rele
 - Ask the CPU to fetch upcoming bodies in three scans that check activation and group connected bodies into simulation islands. The lookahead stops at the array boundary. Group numbers still follow the original body order.
 - Keep the maximum squared solver error in a register across constraints. On the game's existing AVX/FMA path, overlap division with velocity updates and use separate masks for lower and upper limits. The original dot products, fused multiply-add boundaries, iteration counts and constraint order are preserved.
 
-The patch leaves Smart mode, simulation timing, contact thresholds and sleeping rules unchanged. Rendering, scripting and networking can still limit performance. For comparison with the previous release, use **Roll back** in Patch Manager if you upgraded from 0.7.0.
+The patch leaves Smart mode, simulation timing, contact thresholds and sleeping rules unchanged. Rendering, scripting and networking can still limit performance. For comparison with the previous release, use **Roll back** in Patch Manager if you upgraded from 0.8.0.
 
 ## Verification
+
+### Version 0.9.0
+
+Offline Creative train scene on a Ryzen 7 5800XT under Proton CachyOS at 2560×1440 with Simple 4, Renderer Performance 0.2.0 and frame generation disabled. The game logged 40 physics ticks per second in every short run. Each run restored the same starting save for that layout and measured game frames over ticks 240 through 1,200. The close layout ran in the order 0.9, 0.8, 0.8, 0.9.
+
+| Layout | 0.8.0 native FPS | 0.9.0 native FPS |
+|---|---:|---:|
+| Two independent trains in a single group | 32.00, 32.46 | 54.33, 54.83 |
+| One train shifted four metres sideways | 53.83 | 54.50 |
+
+The first layout gained about 69% on average. The second already used separate groups and showed little change in a single comparison. The results describe this particular CPU and scene.
+
+I counted the compound collision tree searches separately over 20 consecutive steps on the close layout. Each step started 761 tree searches. Multiplying the two trees' leaf counts and summing across searches gives 5,127,034 possible shape pairs per step. On average, the traversal made 158,408 comparisons including internal nodes. Only 39,342 comparisons reached individual shape pairs (0.77% of the possible pairs), and 5,987 passed the bounds check. A passing pair still needs a detailed test to establish contact. With four metres more separation, the same counters measured 39,352 individual comparisons per step. The small difference helps explain why optimizing the solver group mattered more in this case. The diagnostic counters are absent from the release build.
+
+A third layout shifted one train a metre toward the other to force contact. Across 357 calls with the 277-body group, the patch kept the group together every time. A contact record joined the two joint-connected sets in each of the 20 steps sampled in detail.
+
+In a separate run on the close layout, I cycled through Smart and two Simple settings, returned to Simple 4, then left the main pause menu open for ten minutes. The world continued simulating. It advanced 24,000 ticks and rendered 29,083 frames (48.47 FPS). One-minute averages ranged from 47.88 to 49.30 FPS. The next 21 measured seconds after resuming averaged 48.90 FPS at 40 ticks per second. The diagnostic build recorded the 277-body group on every step of the ten-minute interval and split it every time. The higher quality settings were slower during the switches.
+
+A separate diagnostic build recorded each dynamic body's transform, linear velocity and angular velocity at solver entry. It compared the original group dispatch against the new dispatch on fresh copies of the close layout. All 388,800 records matched bit for bit across 324 bodies and 1,200 consecutive simulation steps. This covers one offline starting state. Render-frame Lua snapshots can sample adjacent physics ticks when the frame rate changes.
+
+The native harness also tests synthetic groups with 48 to 1,024 bodies, up to 32,768 contacts and 32,768 joints, shared fixed terrain, interleaved constraints and changing links. It verifies that each input reaches the solver once and in the original relative order. It checks both serial and concurrent worker callbacks and fallback to the original input arrays when a contact or joint connects the two groups.
 
 ### Version 0.8.0
 
@@ -164,7 +199,7 @@ At a fixed 20 FPS cap, the two isolated blocks matched in all 300 recorded sampl
 
 ### Multiplayer
 
-Version 0.8.0 keeps the network protocol, authority, tick rate and solver from 0.7.0. The offline comparisons ran with Networking Fix and Multiplayer Sync installed. They cannot establish live host and guest synchronization. For a multiplayer comparison, use matching versions, physics settings and world mods. Watch the guest for corrections after collisions, after reconnecting and when a creation goes to sleep. A rollback changes the installed code. It cannot undo world changes saved during a test. Use a copy of the save for comparisons.
+Version 0.9.0 keeps the existing network protocol, authority and tick rate. Splitting independent solver inputs can change worker timing. The offline comparisons ran with Networking Fix and Multiplayer Sync installed. They cannot establish live host and guest synchronization. For a multiplayer comparison, use matching versions, physics settings and world mods. Watch the guest for corrections after collisions, after reconnecting and when a creation goes to sleep. A rollback changes the installed code. It cannot undo world changes saved during a test. Use a copy of the save for comparisons.
 
 ### Earlier results
 
@@ -172,7 +207,7 @@ Two runs per version on fresh copies of the same offline creative train scene av
 
 ### Reproducible checks
 
-The test harness uses the installed game's original instructions, the assembled replacement blocks and a native build of the C scans. It checks all 27 edit boundaries, validates region fingerprints and verifies the activation and bounds callback targets. It compares one million cases for bounds, overlap decisions, new and cached transforms and maximum solver errors. The AVX/FMA test compares two million solver updates bit for bit, including returned residuals, impulses and velocities. It also checks callback order, body state and island parent links across different array lengths.
+The test harness uses the installed game's original instructions, the assembled replacement blocks and a native build of the C scans. It checks all 27 edit boundaries and the solver dispatch pointer, validates region fingerprints and verifies the activation and bounds callback targets. It compares one million cases for bounds, overlap decisions, new and cached transforms and maximum solver errors. The AVX/FMA test compares two million solver updates bit for bit, including returned residuals, impulses and velocities. It also checks callback order, body state and island parent links across different array lengths.
 
 The harness also compares 250,000 inputs for box corners, small hulls, projected bounds, initial support queries and GJK transforms with the original game instructions. It repeats the same sequence with subnormal values flushed to zero. Tests include signed zero, tied vertices, nonfinite inputs and planar projection. The transform tests supply the two support points directly and check the coordinates passed to the next iteration.
 
@@ -206,5 +241,5 @@ Use Linux x86-64 with GCC, MinGW-w64, Python and filelock. Set `GAME` to your ga
 bash patches/physics-performance/runtime/build.sh
 python patches/physics-performance/tests/compare.py "$GAME/Release/ScrapMechanic.exe"
 python patches/physics-performance/tests/installer.py "$GAME"
-python Patch-Manager/build_patch_releases.py --patch physics-performance --version 0.8.0
+python Patch-Manager/build_patch_releases.py --patch physics-performance --version 0.9.0
 ```
