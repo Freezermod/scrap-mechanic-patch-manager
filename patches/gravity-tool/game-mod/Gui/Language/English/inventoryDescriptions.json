@@ -1,6 +1,6 @@
 {
     "a8df14c6-490e-42d1-af40-c56758f9f20c": {
         "title": "Gravity Tool",
-        "description": "Hold left click to grab a movable body or another player. Scroll to change distance. Hold E and move the mouse to rotate a body. Add Shift to snap. Right click to freeze just that body and release. Grab it again to unfreeze."
+        "description": "Hold left click to grab a movable body or another player. Scroll to change distance. Hold E and move the mouse to rotate a body. Add Shift to snap. Right-click to freeze or unfreeze a body. Press R (Reload) to unfreeze all your bodies."
     }
 }

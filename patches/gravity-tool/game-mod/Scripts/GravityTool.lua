@@ -21,55 +21,64 @@ sm.tool.preloadRenderables(tp)
 -- The stock events still attenuate with distance even on a 2D effect.
 -- Keep local audio centered on the listener in either camera mode. The
 -- short release envelope uses the event's own rolloff along that axis.
-local function placeSound(self, fade)
+local function placeSound(self, sound, fade)
     if self.tool:isLocal() then
         local distance = 36 * fade * fade
-        self.sound:setPosition(sm.camera.getPosition() + sm.camera.getDirection()*distance)
+        sound:setPosition(sm.camera.getPosition() + sm.camera.getDirection()*distance)
         -- FMOD uses character velocity for the listener. Camera deltas
         -- include interpolation jitter and introduce a pitch wobble.
         local character = sm.localPlayer.getPlayer().character
-        if character and sm.exists(character) then self.sound:setVelocity(character:getVelocity()) end
+        if character and sm.exists(character) then sound:setVelocity(character:getVelocity()) end
     else
-        self.sound:setPosition(self.tool:getTpBonePos("jnt_fertilizer"))
+        sound:setPosition(self.tool:getTpBonePos("jnt_fertilizer"))
     end
 end
 
-local function stopSound(self)
-    if self.sound then
-        self.sound:stopImmediate()
-        self.sound:destroy()
-        self.sound, self.cue, self.fade = nil, nil, nil
+local function stopSound(self, slot)
+    local sound = self[slot]
+    if sound then
+        sound:stopImmediate()
+        sound:destroy()
+        self[slot] = nil
     end
 end
 
--- One managed voice per tool. Reversing a drop resumes the same loop
--- instead of stacking a second attack on top of the first.
+-- A single short cue can accompany the field without restarting its hum.
+-- Re-grabbing during a drop reverses the fade on the existing loop.
 local function playSound(self, cue)
-    local resume = cue == "Field" and self.cue == cue
-    if not resume then
-        stopSound(self)
-        local create = self.tool:isLocal() and sm.effect.createEffect2D or sm.effect.createEffect
-        self.sound = create("GravityTool - " .. cue)
-        self.cue = cue
+    local field = cue == "Field"
+    stopSound(self, "feedback")
+    if field then
+        self.fade = nil
+        if self.field then
+            placeSound(self, self.field, 0)
+            return
+        end
+    else
+        if not self.beam then stopSound(self, "field") end
+        self.cue, self.soundAge = cue, 0
     end
-    placeSound(self, 0)
-    if not resume then self.sound:start() end
-    self.soundAge, self.fade = 0, nil
+    local create = self.tool:isLocal() and sm.effect.createEffect2D or sm.effect.createEffect
+    local sound = create("GravityTool - " .. cue)
+    self[field and "field" or "feedback"] = sound
+    placeSound(self, sound, 0)
+    sound:start()
 end
 
 local function updateSound(self, dt)
-    if not self.sound then return end
-    self.soundAge = self.soundAge + dt
-    local fade = 0
-    if self.fade then
-        self.fade = self.fade + dt
-        fade = self.fade / 0.14
-    elseif self.cue == "Miss" then
-        fade = math.max(0, (self.soundAge - 0.095) / 0.05)
-    elseif self.cue == "Freeze" then
-        fade = math.max(0, (self.soundAge - 0.195) / 0.09)
+    if self.field then
+        if self.fade then self.fade = self.fade + dt end
+        local fade = (self.fade or 0) / 0.14
+        if fade >= 1 then stopSound(self, "field") else placeSound(self, self.field, fade) end
     end
-    if fade >= 1 then stopSound(self) else placeSound(self, fade) end
+    if self.feedback then
+        self.soundAge = self.soundAge + dt
+        local fade = self.cue == "Miss" and (self.soundAge - 0.095) / 0.05
+            or self.cue == "Unfreeze" and (self.soundAge - 0.165) / 0.08
+            or (self.soundAge - 0.195) / 0.09
+        if fade >= 1 then stopSound(self, "feedback")
+        else placeSound(self, self.feedback, math.max(0, fade)) end
+    end
 end
 
 local function miss(self)
@@ -152,7 +161,8 @@ end
 
 function GravityTool.client_onUnequip(self)
     self.equipped, self.missTime = false, nil
-    stopSound(self)
+    stopSound(self, "field")
+    stopSound(self, "feedback")
     if self.tp then setTpAnimation(self.tp, "unequip", 0.15) end
     if self.fp then setFpAnimation(self.fp, "unequip", 0.15) end
     if self.hold then self:cl_release(false) end
@@ -161,15 +171,16 @@ end
 
 function GravityTool.client_onDestroy(self)
     self.equipped, self.missTime = false, nil
-    stopSound(self)
+    stopSound(self, "field")
+    stopSound(self, "feedback")
     if self.hold and sm.localPlayer.gravityInput then sm.localPlayer.gravityInput(false, false) end
     self:cl_stopBeam()
 end
 
 function GravityTool.cl_stopBeam(self)
-    if self.beam and self.cue == "Field" then
+    if self.beam and self.field then
         if self.tool:isLocal() and self.equipped then self.fade = 0
-        else stopSound(self) end
+        else stopSound(self, "field") end
     end
     self.beam = nil
     if self.lines then
@@ -187,6 +198,7 @@ function GravityTool.cl_beam(self, data)
     self.beam, self.phase = data, 0
     if self.hold then self.hold.confirmed = true end
     playSound(self, "Field")
+    if data.unfrozen and self.tool:isLocal() then playSound(self, "Unfreeze") end
 end
 
 -- Project a textured ribbon across the view like the Connect Tool's
@@ -405,6 +417,13 @@ function GravityTool.client_onToggle(self)
     return true
 end
 
+function GravityTool.client_onReload(self)
+    if self.equipped and self.tool:isLocal() then
+        self.network:sendToServer("sv_action", {action="unfreezeAll"})
+    end
+    return true
+end
+
 local function clearHold(self)
     self.tool:setInteractionTextSuppressed(false)
     if self.hold and sm.localPlayer.gravityInput then sm.localPlayer.gravityInput(false, false) end
@@ -418,7 +437,10 @@ function GravityTool.cl_release(self, freeze)
 end
 
 function GravityTool.cl_notice(self, msg)
-    if self.equipped and not self.hold and not self.beam then
+    if self.equipped and msg.unfrozen then
+        self.missTime = nil
+        playSound(self, "Unfreeze")
+    elseif self.equipped and not self.hold and not self.beam then
         if msg.frozen then
             self.missTime = nil
             playSound(self, "Freeze")
@@ -729,7 +751,7 @@ local function freezeBody(self, player, h)
     local body = h.part.body
     local text, frozen
     if self.count >= 16 then
-        text = "Grab and release a frozen body first"
+        text = "Unfreeze a body first, or use Reload to unfreeze all"
     else
         h.position, h.rotation = body:getCenterOfMassPosition(), body.worldRotation
         h.part.offset = ZERO
@@ -748,6 +770,19 @@ function GravityTool.sv_action(self, msg, player)
     if msg.action == "drop" then self:sv_end(); return end
     local char = player.character
     if not char or not sm.exists(char) then self:sv_end("Released"); return end
+    if msg.action == "unfreezeAll" then
+        if self.count == 0 then return end
+        local count = self.count
+        self.pins, self.count = {}, 0
+        -- A grabbed bearing or piston can now move with its former base.
+        if h and h.part then
+            h.link = nil
+            if movable(h.part.body) then h.assist = loadAssist(h, self.pins) end
+        end
+        local text = count == 1 and "Unfrozen" or ("Unfroze " .. count .. " bodies")
+        self.network:sendToClient(player, "cl_notice", {text=text, unfrozen=true})
+        return
+    end
     if msg.action == "freeze" then
         if not h or h.playerTarget then self:sv_end(); return end
         local body = h.part.body
@@ -800,7 +835,7 @@ function GravityTool.sv_action(self, msg, player)
     end
     local wasPinned = unpin(self, body)
     if pin and wasPinned then
-        self.network:sendToClient(player, "cl_notice", {text="Unfrozen"})
+        self.network:sendToClient(player, "cl_notice", {text="Unfrozen", unfrozen=true})
         return
     end
     if pin then
@@ -814,7 +849,8 @@ function GravityTool.sv_action(self, msg, player)
         tick=sm.game.getCurrentTick(), character=char,
         distance=(pivot-origin):length(), position=pivot, rotation=body.worldRotation}
     self.grab.assist = loadAssist(self.grab, self.pins)
-    self.network:sendToClients("cl_beam", {body=body, distance=self.grab.distance, offset=self.grab.part.offset})
+    self.network:sendToClients("cl_beam", {body=body, distance=self.grab.distance,
+        offset=self.grab.part.offset, unfrozen=wasPinned})
 end
 
 local function drive(h, gravity, pins, grabbed)

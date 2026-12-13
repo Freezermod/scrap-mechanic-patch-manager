@@ -4,7 +4,7 @@ Grab a movable part of a creation or carry another player in Scrap Mechanic Crea
 
 The tool holds the point you clicked. Tracking speeds up gradually beyond 12 metres, and a short spring response gives the object weight. A curved beam follows the grabbed point as it catches up with your aim. The beam uses the game's Hologram shader.
 
-When a grab connects, the collar turns, the three claws open and vibrate, and the blue gauge fills from left to right. Dropping the object drains the gauge and fades the hum over 140 ms. A quick re-grab resumes the same loop. A miss opens the claws partway with a short bleep. A successful freeze has its own short power-down sound.
+When a grab connects, the collar turns, the three claws open and vibrate, and the blue gauge fills from left to right. Dropping the object drains the gauge and fades the hum over 140 ms. A quick re-grab resumes the same loop. A miss opens the claws partway with a short bleep. Freezing and unfreezing have paired sound cues. Releasing several bodies at once plays the cue once.
 
 Your own cues follow the camera in both views and match your character's velocity to prevent pitch shifts. Other players' tools emit sound at their hands. All cues use Scrap Mechanic’s built-in audio.
 
@@ -33,9 +33,10 @@ Install the same version on each PC for multiplayer. The native input helper tar
 | Hold Shift with E | Snap to the world grid in 45° steps. The camera picks which way each mouse movement turns the body. |
 | Right click without holding anything | Freeze a movable body under the crosshair. Right-click the same body again to unfreeze it in place. |
 | Right click while holding a body | Freeze at the current pose and disconnect the beam, even if left click is still down. |
+| R (Reload) with the tool equipped | Unfreeze all bodies frozen by your tool. You can keep holding another body or player. |
 | Grab a frozen body again | Unfreeze only that body. Release left click to drop it. |
 
-R has no Gravity Tool action. The stock E Use prompt may still appear over a switch during a grab. Release the body before using the switch. While carrying another player, release left click or right-click to let them go. They can crouch or press Space to break free. Players cannot be rotated or frozen. A seated, downed, tumbling or crouching player cannot be picked up.
+The stock E Use prompt may still appear over a switch during a grab. Release the body before using the switch. While carrying another player, release left click or right-click to let them go. They can crouch or press Space to break free. Players cannot be rotated or frozen. A seated, downed, tumbling or crouching player cannot be picked up.
 
 ## Reach and joints
 

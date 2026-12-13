@@ -153,6 +153,7 @@ sm.physics.applyImpulse=record
 sm.physics.applyTorque=noop
 grab.action="grab"
 local freeze = {action="freeze"}
+local unfreezeAll = {action="unfreezeAll"}
 local aim = {action="aim", x=0,y=0,z=0,dx=0,dy=1,dz=0,qx=0,qy=0,qz=0,qw=1,depth=-1}
 t:sv_action(grab,owner)
 t:sv_action(aim,owner)
@@ -186,6 +187,24 @@ base.gone=true
 t:server_onFixedUpdate(0.025)
 assert(t.count==0)
 print("Long reach, isolated impulses, independent freezes, bearing and piston checks passed")
+
+-- R must leave the free end in hand when its former anchor is released.
+base.gone=false
+for _,kind in ipairs({"bearing","piston"}) do
+    joint.getType=function() return kind end
+    hit=base
+    t:sv_action(grab,owner)
+    t:sv_action(freeze,owner)
+    hit=arm
+    t:sv_action(grab,owner)
+    local held=t.grab
+    assert(held.link.kind==kind)
+    t:sv_action(unfreezeAll,owner)
+    assert(t.count==0 and not held.link)
+    t:server_onFixedUpdate(0.025)
+    assert(t.grab==held)
+    t:sv_action({action="drop"},owner)
+end
 
 -- Apply the same 45-degree yaw and then pitch without releasing E.
 -- The second rotation belongs to the view even with a rolled camera.
@@ -365,7 +384,7 @@ assert((saved.position-hit:getCenterOfMassPosition()):length()==0)
 t:server_onFixedUpdate(0.025)
 assert(hit.impulse and hit.impulse.x==0 and hit.impulse.y==0)
 t:sv_action(direct,owner)
-assert(t.count==0 and not t.pins[hit.id] and not t.grab and notice.text=="Unfrozen")
+assert(t.count==0 and not t.pins[hit.id] and not t.grab and notice.unfrozen)
 hit.impulse=nil
 t:server_onFixedUpdate(0.025)
 assert(not hit.impulse)
@@ -376,19 +395,28 @@ for id=7,22 do
     t:sv_action(direct,owner)
 end
 assert(t.count==16 and not t.pins[22] and not notice.frozen)
-t.network.sendToClients=noop
+local beam
+t.network.sendToClients=function(_,name,data) assert(name=="cl_beam"); beam=data end
 hit=saved.part.body
 t:sv_action(direct,owner)
 assert(t.count==15 and not t.pins[hit.id] and not t.grab)
 t:sv_action(direct,owner)
 assert(t.count==16 and t.pins[hit.id])
 t:sv_action(grab,owner)
-assert(t.grab and not t.pins[hit.id] and t.count==15)
+assert(t.grab and not t.pins[hit.id] and t.count==15 and beam.unfrozen)
 t:sv_action(direct,owner)
 assert(t.grab and t.count==15)
 t:sv_action(freeze,owner)
 assert(not t.grab and t.count==16 and notice.frozen)
-print("Direct freeze and unfreeze, invalid hits, capacity and re-grab passed")
+notice=nil
+t:sv_action(unfreezeAll,third)
+assert(not notice and t.count==16)
+t:sv_action(unfreezeAll,owner)
+assert(not next(t.pins) and t.count==0 and notice.unfrozen)
+notice=nil
+t:sv_action(unfreezeAll,owner)
+assert(not notice)
+print("Freeze toggle, invalid hits, re-grab, owner-only release of 16 bodies and empty reload passed")
 
 -- Exercise client feedback with the camera and sound engine stubbed out.
 updateFpAnimations, updateTpAnimations = noop, noop
@@ -402,7 +430,7 @@ sm.camera.getDirection = sm.localPlayer.getDirection
 sm.localPlayer.getPlayer = function() return owner end
 sm.gui.displayAlertText = noop
 sm.physics.raycast = function() return false end
-local fpPose,tpPose,fpGauge,tpGauge,live
+local fpPose,tpPose,fpGauge,tpGauge,live,accent
 t.tool.updateFpAnimation = function(_,name,time)
     if name=="gravity_claws_fp" then fpPose=time
     elseif name=="gravity_gauge_fp" then fpGauge=time
@@ -418,15 +446,29 @@ local function sound(name,localCue)
         name=name,localCue=localCue,
         setPosition=function(e,pos) e.pos=pos end,
         setVelocity=function(e,v) e.velocity=v end,
-        start=function(e) assert(not live and e.pos); live=e end,
+        start=function(e)
+            assert(e.pos)
+            if e.name=="GravityTool - Unfreeze" then
+                assert(not accent and e.velocity.y==owner.character:getVelocity().y)
+                accent=e
+            else assert(not live); live=e end
+        end,
         stopImmediate=function(e) e.stopped=true end,
-        destroy=function(e) assert(e.stopped and live==e); live=nil end
+        destroy=function(e)
+            assert(e.stopped)
+            if accent==e then accent=nil else assert(live==e); live=nil end
+        end
     }
 end
 sm.effect = {
     createEffect2D=function(name) return sound(name,true) end,
     createEffect=function(name) return sound(name,false) end
 }
+assert(t:client_onReload() and message.action=="unfreezeAll" and not accent)
+t:cl_notice({unfrozen=true})
+assert(accent and accent.localCue)
+t:client_onUpdate(0.3)
+assert(not accent)
 t:client_onEquippedUpdate(0,1)
 assert(message.action=="pin" and message.dy==1 and not t.hold and not live)
 t:cl_notice({frozen=true})
@@ -445,8 +487,8 @@ t.hold={}
 t:cl_notice({stop=true})
 assert(t.cue=="Miss" and not t.hold)
 t.hold={}
-t:cl_beam({body=frame})
-assert(not t.missTime and t.hold.confirmed and live.name=="GravityTool - Field" and live.localCue)
+t:cl_beam({body=frame,unfrozen=true})
+assert(accent and not t.missTime and t.hold.confirmed and live.name=="GravityTool - Field" and live.localCue)
 local draw=t.cl_drawBeam
 t.cl_drawBeam=noop
 t:client_onUpdate(0.12)
@@ -457,6 +499,11 @@ camera=vec(120,50,-150)
 t:client_onUpdate(0.08)
 assert(open>0.75 and fpPose>0.75 and open~=fpPose and tpPose==fpPose and fpGauge>0.99)
 assert((live.pos-camera):length()==0)
+t:client_onReload()
+t:cl_notice({unfrozen=true})
+assert(accent and t.beam and live==loop and t.hold)
+t:client_onUpdate(0.3)
+assert(not accent and live==loop)
 for i=1,10 do
     t:cl_release(false)
     t:client_onUpdate(0.07)
@@ -475,8 +522,12 @@ t:cl_beam({body=frame})
 assert(not live, "Late confirmation started a released grab")
 t.hold={player=true}
 t:cl_beam({playerTarget=target})
+t:cl_notice({unfrozen=true})
+assert(live and accent)
 t:client_onUnequip()
-assert(not live)
+message=nil
+t:client_onReload()
+assert(not live and not accent and not message)
 t:cl_beam({body=frame})
 assert(not live)
 t.equipped=true
@@ -489,8 +540,10 @@ t.equipped=true
 t.tool.isLocal=function() return false end
 t.tool.getTpBonePos=function() return vec(7,0,0) end
 t.tool.updateFpAnimation=function() error("Remote tool changed local claw pose") end
-t:cl_beam({body={gone=true}})
-assert(not live.localCue and live.pos.x==7)
+t:client_onReload()
+assert(not message)
+t:cl_beam({body={gone=true},unfrozen=true})
+assert(not live.localCue and live.pos.x==7 and not accent)
 t:client_onUpdate(0.2)
 assert(not live and not t.beam and tpPose==0)
-print("Gauge, listener tracking, single-loop re-grabs, fade, freeze, misses and cleanup passed")
+print("Gauge, listener tracking, re-grabs, release cues during a grab, fade, misses and cleanup passed")
