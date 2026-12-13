@@ -32,19 +32,6 @@
             }
         ]
     },
-    "GravityTool - Unfreeze": {
-        "effectList": [
-            {
-                "type": "audio",
-                "name": "event:/tools/builderguide/deactivate"
-            },
-            {
-                "type": "audio",
-                "name": "event:/ui/attach_default",
-                "delay": 0.085
-            }
-        ]
-    },
     "GravityTool - Miss": {
         "effectList": [
             {

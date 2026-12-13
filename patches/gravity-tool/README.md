@@ -4,7 +4,7 @@ Grab a movable part of a creation or carry another player in Scrap Mechanic Crea
 
 The tool holds the point you clicked. Tracking speeds up gradually beyond 12 metres, and a short spring response gives the object weight. A curved beam follows the grabbed point as it catches up with your aim. The beam uses the game's Hologram shader.
 
-When a grab connects, the collar turns, the three claws open and vibrate, and the blue gauge fills from left to right. Dropping the object drains the gauge and fades the hum over 140 ms. A quick re-grab resumes the same loop. A miss opens the claws partway with a short bleep. Freezing and unfreezing have paired sound cues. Releasing several bodies at once plays the cue once.
+When a grab connects, the collar turns, the three claws open and vibrate, and the blue gauge fills from left to right. Dropping the object drains the gauge and fades the hum over 140 ms. A quick re-grab resumes the same loop. A miss opens the claws partway with a short bleep. Freezing and unfreezing use the same chime. Releasing several bodies together plays it once.
 
 Your own cues follow the camera in both views and match your character's velocity to prevent pitch shifts. Other players' tools emit sound at their hands. All cues use Scrap Mechanic’s built-in audio.
 

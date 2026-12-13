@@ -448,7 +448,7 @@ local function sound(name,localCue)
         setVelocity=function(e,v) e.velocity=v end,
         start=function(e)
             assert(e.pos)
-            if e.name=="GravityTool - Unfreeze" then
+            if e.name=="GravityTool - Freeze" then
                 assert(not accent and e.velocity.y==owner.character:getVelocity().y)
                 accent=e
             else assert(not live); live=e end
@@ -465,16 +465,21 @@ sm.effect = {
     createEffect=function(name) return sound(name,false) end
 }
 assert(t:client_onReload() and message.action=="unfreezeAll" and not accent)
-t:cl_notice({unfrozen=true})
-assert(accent and accent.localCue)
-t:client_onUpdate(0.3)
-assert(not accent)
+-- Both actions use the same event and the same fade, including the final 40 ms.
+local function checkChime(notice)
+    t:cl_notice(notice)
+    assert(accent and accent.localCue and not live)
+    t:client_onUpdate(0.26)
+    assert(accent and accent.pos.y>camera.y)
+    local fadePosition=accent.pos.y
+    t:client_onUpdate(0.04)
+    assert(not accent and fpGauge==0)
+    return fadePosition
+end
+local releaseFade=checkChime({unfrozen=true})
 t:client_onEquippedUpdate(0,1)
 assert(message.action=="pin" and message.dy==1 and not t.hold and not live)
-t:cl_notice({frozen=true})
-assert(live.localCue and live.name=="GravityTool - Freeze")
-t:client_onUpdate(0.3)
-assert(not live and fpGauge==0)
+assert(checkChime({frozen=true})==releaseFade)
 t:client_onEquippedUpdate(1,0)
 camera=vec(50,60,70)
 owner.character.getVelocity=function() return vec(0,20,0) end

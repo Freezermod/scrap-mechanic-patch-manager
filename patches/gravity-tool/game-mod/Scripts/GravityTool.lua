@@ -74,7 +74,6 @@ local function updateSound(self, dt)
     if self.feedback then
         self.soundAge = self.soundAge + dt
         local fade = self.cue == "Miss" and (self.soundAge - 0.095) / 0.05
-            or self.cue == "Unfreeze" and (self.soundAge - 0.165) / 0.08
             or (self.soundAge - 0.195) / 0.09
         if fade >= 1 then stopSound(self, "feedback")
         else placeSound(self, self.feedback, math.max(0, fade)) end
@@ -198,7 +197,7 @@ function GravityTool.cl_beam(self, data)
     self.beam, self.phase = data, 0
     if self.hold then self.hold.confirmed = true end
     playSound(self, "Field")
-    if data.unfrozen and self.tool:isLocal() then playSound(self, "Unfreeze") end
+    if data.unfrozen and self.tool:isLocal() then playSound(self, "Freeze") end
 end
 
 -- Project a textured ribbon across the view like the Connect Tool's
@@ -437,16 +436,12 @@ function GravityTool.cl_release(self, freeze)
 end
 
 function GravityTool.cl_notice(self, msg)
-    if self.equipped and msg.unfrozen then
+    local idle = not self.hold and not self.beam
+    if self.equipped and (msg.unfrozen or (idle and msg.frozen)) then
         self.missTime = nil
-        playSound(self, "Unfreeze")
-    elseif self.equipped and not self.hold and not self.beam then
-        if msg.frozen then
-            self.missTime = nil
-            playSound(self, "Freeze")
-        elseif msg.missed then
-            miss(self)
-        end
+        playSound(self, "Freeze")
+    elseif self.equipped and idle and msg.missed then
+        miss(self)
     end
     if msg.stop then
         if self.hold and not self.hold.confirmed then miss(self) end
