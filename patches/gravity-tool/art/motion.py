@@ -20,10 +20,10 @@ def pose(t):
     back = move(0, -center, 0)
     # The ring moves first, then the claws open around their hinge pins.
     collar = turn(radians(-16) * (1 - (1-t)**1.5))
-    light = min(1, t * 1.3)
+    light = min(1, max(0, (t-.36)/.4))
     frames = {
         'gt_collar': origin @ collar @ back,
-        'gt_gauge': move(0, 0, -.043*light),
+        'gt_gauge': move(0, 0, -.046*light),
         'gt_coil': origin @ np.diag([1+.17*light, 1+.17*light, 1, 1]) @ back
     }
     a = radians(16)*t
@@ -33,5 +33,15 @@ def pose(t):
     for i, angle in enumerate(jaws):
         jaw = origin @ collar @ turn(angle) @ pivot @ pitch @ move(-.404,0,-.771)
         frames[f'gt_jaw{i}'] = jaw @ turn(-angle) @ back
-        frames[f'gt_lamp{i}'] = jaw @ move(.036*light,0,0) @ turn(-angle) @ back
+        frames[f'gt_contact{i}'] = jaw @ move(-.054*light,0,0) @ turn(-angle) @ back
     return frames
+
+
+def gauge(t):
+    # Raise each light through its dark socket in sequence.
+    def step(i):
+        return min(1, max(0, 12*t-i))
+    return {
+        **{f'gt_tick{i}': move(0, 0, -.024*step(i)) for i in range(12)},
+        **{f'gt_bar{i}': move(0, .024*step(2+4*i), 0) for i in range(3)}
+    }

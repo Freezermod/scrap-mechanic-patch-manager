@@ -13,10 +13,6 @@
         ]
     },
     "GravityTool - Field": {
-        "parameterList": {
-            "rpm": 0.34,
-            "load": 0.48
-        },
         "effectList": [
             {
                 "type": "audio",
@@ -24,20 +20,11 @@
             },
             {
                 "type": "audio",
-                "name": "event:/vehicle/elengines/elengine03",
-                "parameters": ["rpm", "load"]
-            }
-        ]
-    },
-    "GravityTool - Engage": {
-        "effectList": [
-            {
-                "type": "audio",
                 "name": "event:/vehicle/triggers/trigger_sensor_on"
             }
         ]
     },
-    "GravityTool - Release": {
+    "GravityTool - Freeze": {
         "effectList": [
             {
                 "type": "audio",

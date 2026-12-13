@@ -1,0 +1,543 @@
+<?xml version='1.0' encoding='utf-8'?>
+<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+  <asset>
+    <created>2026-12-12T00:00:00Z</created>
+    <modified>2026-12-12T00:00:00Z</modified>
+    <unit meter="0.01" name="centimeter" />
+    <up_axis>Y_UP</up_axis>
+  </asset>
+  <library_animations>
+    <animation id="gt_tick0-anim" name="gt_tick0">
+      <source id="gt_tick0-time">
+        <float_array id="gt_tick0-time-array" count="13">0 0.0833333 0.1666667 0.25 0.3333333 0.4166667 0.5 0.5833333 0.6666667 0.75 0.8333333 0.9166667 1</float_array>
+        <technique_common>
+          <accessor source="#gt_tick0-time-array" count="13" stride="1">
+            <param name="TIME" type="float" />
+          </accessor>
+        </technique_common>
+      </source>
+      <source id="gt_tick0-pose">
+        <float_array id="gt_tick0-pose-array" count="208">1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1</float_array>
+        <technique_common>
+          <accessor source="#gt_tick0-pose-array" count="13" stride="16">
+            <param name="TRANSFORM" type="float4x4" />
+          </accessor>
+        </technique_common>
+      </source>
+      <source id="gt_tick0-blend">
+        <Name_array id="gt_tick0-blend-array" count="13">LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR</Name_array>
+        <technique_common>
+          <accessor source="#gt_tick0-blend-array" count="13" stride="1">
+            <param name="INTERPOLATION" type="name" />
+          </accessor>
+        </technique_common>
+      </source>
+      <sampler id="gt_tick0-sampler">
+        <input semantic="INPUT" source="#gt_tick0-time" />
+        <input semantic="OUTPUT" source="#gt_tick0-pose" />
+        <input semantic="INTERPOLATION" source="#gt_tick0-blend" />
+      </sampler>
+      <channel source="#gt_tick0-sampler" target="gt_tick0/matrix" />
+    </animation>
+    <animation id="gt_tick1-anim" name="gt_tick1">
+      <source id="gt_tick1-time">
+        <float_array id="gt_tick1-time-array" count="13">0 0.0833333 0.1666667 0.25 0.3333333 0.4166667 0.5 0.5833333 0.6666667 0.75 0.8333333 0.9166667 1</float_array>
+        <technique_common>
+          <accessor source="#gt_tick1-time-array" count="13" stride="1">
+            <param name="TIME" type="float" />
+          </accessor>
+        </technique_common>
+      </source>
+      <source id="gt_tick1-pose">
+        <float_array id="gt_tick1-pose-array" count="208">1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1</float_array>
+        <technique_common>
+          <accessor source="#gt_tick1-pose-array" count="13" stride="16">
+            <param name="TRANSFORM" type="float4x4" />
+          </accessor>
+        </technique_common>
+      </source>
+      <source id="gt_tick1-blend">
+        <Name_array id="gt_tick1-blend-array" count="13">LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR</Name_array>
+        <technique_common>
+          <accessor source="#gt_tick1-blend-array" count="13" stride="1">
+            <param name="INTERPOLATION" type="name" />
+          </accessor>
+        </technique_common>
+      </source>
+      <sampler id="gt_tick1-sampler">
+        <input semantic="INPUT" source="#gt_tick1-time" />
+        <input semantic="OUTPUT" source="#gt_tick1-pose" />
+        <input semantic="INTERPOLATION" source="#gt_tick1-blend" />
+      </sampler>
+      <channel source="#gt_tick1-sampler" target="gt_tick1/matrix" />
+    </animation>
+    <animation id="gt_tick2-anim" name="gt_tick2">
+      <source id="gt_tick2-time">
+        <float_array id="gt_tick2-time-array" count="13">0 0.0833333 0.1666667 0.25 0.3333333 0.4166667 0.5 0.5833333 0.6666667 0.75 0.8333333 0.9166667 1</float_array>
+        <technique_common>
+          <accessor source="#gt_tick2-time-array" count="13" stride="1">
+            <param name="TIME" type="float" />
+          </accessor>
+        </technique_common>
+      </source>
+      <source id="gt_tick2-pose">
+        <float_array id="gt_tick2-pose-array" count="208">1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1</float_array>
+        <technique_common>
+          <accessor source="#gt_tick2-pose-array" count="13" stride="16">
+            <param name="TRANSFORM" type="float4x4" />
+          </accessor>
+        </technique_common>
+      </source>
+      <source id="gt_tick2-blend">
+        <Name_array id="gt_tick2-blend-array" count="13">LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR</Name_array>
+        <technique_common>
+          <accessor source="#gt_tick2-blend-array" count="13" stride="1">
+            <param name="INTERPOLATION" type="name" />
+          </accessor>
+        </technique_common>
+      </source>
+      <sampler id="gt_tick2-sampler">
+        <input semantic="INPUT" source="#gt_tick2-time" />
+        <input semantic="OUTPUT" source="#gt_tick2-pose" />
+        <input semantic="INTERPOLATION" source="#gt_tick2-blend" />
+      </sampler>
+      <channel source="#gt_tick2-sampler" target="gt_tick2/matrix" />
+    </animation>
+    <animation id="gt_tick3-anim" name="gt_tick3">
+      <source id="gt_tick3-time">
+        <float_array id="gt_tick3-time-array" count="13">0 0.0833333 0.1666667 0.25 0.3333333 0.4166667 0.5 0.5833333 0.6666667 0.75 0.8333333 0.9166667 1</float_array>
+        <technique_common>
+          <accessor source="#gt_tick3-time-array" count="13" stride="1">
+            <param name="TIME" type="float" />
+          </accessor>
+        </technique_common>
+      </source>
+      <source id="gt_tick3-pose">
+        <float_array id="gt_tick3-pose-array" count="208">1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1</float_array>
+        <technique_common>
+          <accessor source="#gt_tick3-pose-array" count="13" stride="16">
+            <param name="TRANSFORM" type="float4x4" />
+          </accessor>
+        </technique_common>
+      </source>
+      <source id="gt_tick3-blend">
+        <Name_array id="gt_tick3-blend-array" count="13">LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR</Name_array>
+        <technique_common>
+          <accessor source="#gt_tick3-blend-array" count="13" stride="1">
+            <param name="INTERPOLATION" type="name" />
+          </accessor>
+        </technique_common>
+      </source>
+      <sampler id="gt_tick3-sampler">
+        <input semantic="INPUT" source="#gt_tick3-time" />
+        <input semantic="OUTPUT" source="#gt_tick3-pose" />
+        <input semantic="INTERPOLATION" source="#gt_tick3-blend" />
+      </sampler>
+      <channel source="#gt_tick3-sampler" target="gt_tick3/matrix" />
+    </animation>
+    <animation id="gt_tick4-anim" name="gt_tick4">
+      <source id="gt_tick4-time">
+        <float_array id="gt_tick4-time-array" count="13">0 0.0833333 0.1666667 0.25 0.3333333 0.4166667 0.5 0.5833333 0.6666667 0.75 0.8333333 0.9166667 1</float_array>
+        <technique_common>
+          <accessor source="#gt_tick4-time-array" count="13" stride="1">
+            <param name="TIME" type="float" />
+          </accessor>
+        </technique_common>
+      </source>
+      <source id="gt_tick4-pose">
+        <float_array id="gt_tick4-pose-array" count="208">1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1</float_array>
+        <technique_common>
+          <accessor source="#gt_tick4-pose-array" count="13" stride="16">
+            <param name="TRANSFORM" type="float4x4" />
+          </accessor>
+        </technique_common>
+      </source>
+      <source id="gt_tick4-blend">
+        <Name_array id="gt_tick4-blend-array" count="13">LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR</Name_array>
+        <technique_common>
+          <accessor source="#gt_tick4-blend-array" count="13" stride="1">
+            <param name="INTERPOLATION" type="name" />
+          </accessor>
+        </technique_common>
+      </source>
+      <sampler id="gt_tick4-sampler">
+        <input semantic="INPUT" source="#gt_tick4-time" />
+        <input semantic="OUTPUT" source="#gt_tick4-pose" />
+        <input semantic="INTERPOLATION" source="#gt_tick4-blend" />
+      </sampler>
+      <channel source="#gt_tick4-sampler" target="gt_tick4/matrix" />
+    </animation>
+    <animation id="gt_tick5-anim" name="gt_tick5">
+      <source id="gt_tick5-time">
+        <float_array id="gt_tick5-time-array" count="13">0 0.0833333 0.1666667 0.25 0.3333333 0.4166667 0.5 0.5833333 0.6666667 0.75 0.8333333 0.9166667 1</float_array>
+        <technique_common>
+          <accessor source="#gt_tick5-time-array" count="13" stride="1">
+            <param name="TIME" type="float" />
+          </accessor>
+        </technique_common>
+      </source>
+      <source id="gt_tick5-pose">
+        <float_array id="gt_tick5-pose-array" count="208">1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1</float_array>
+        <technique_common>
+          <accessor source="#gt_tick5-pose-array" count="13" stride="16">
+            <param name="TRANSFORM" type="float4x4" />
+          </accessor>
+        </technique_common>
+      </source>
+      <source id="gt_tick5-blend">
+        <Name_array id="gt_tick5-blend-array" count="13">LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR</Name_array>
+        <technique_common>
+          <accessor source="#gt_tick5-blend-array" count="13" stride="1">
+            <param name="INTERPOLATION" type="name" />
+          </accessor>
+        </technique_common>
+      </source>
+      <sampler id="gt_tick5-sampler">
+        <input semantic="INPUT" source="#gt_tick5-time" />
+        <input semantic="OUTPUT" source="#gt_tick5-pose" />
+        <input semantic="INTERPOLATION" source="#gt_tick5-blend" />
+      </sampler>
+      <channel source="#gt_tick5-sampler" target="gt_tick5/matrix" />
+    </animation>
+    <animation id="gt_tick6-anim" name="gt_tick6">
+      <source id="gt_tick6-time">
+        <float_array id="gt_tick6-time-array" count="13">0 0.0833333 0.1666667 0.25 0.3333333 0.4166667 0.5 0.5833333 0.6666667 0.75 0.8333333 0.9166667 1</float_array>
+        <technique_common>
+          <accessor source="#gt_tick6-time-array" count="13" stride="1">
+            <param name="TIME" type="float" />
+          </accessor>
+        </technique_common>
+      </source>
+      <source id="gt_tick6-pose">
+        <float_array id="gt_tick6-pose-array" count="208">1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1</float_array>
+        <technique_common>
+          <accessor source="#gt_tick6-pose-array" count="13" stride="16">
+            <param name="TRANSFORM" type="float4x4" />
+          </accessor>
+        </technique_common>
+      </source>
+      <source id="gt_tick6-blend">
+        <Name_array id="gt_tick6-blend-array" count="13">LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR</Name_array>
+        <technique_common>
+          <accessor source="#gt_tick6-blend-array" count="13" stride="1">
+            <param name="INTERPOLATION" type="name" />
+          </accessor>
+        </technique_common>
+      </source>
+      <sampler id="gt_tick6-sampler">
+        <input semantic="INPUT" source="#gt_tick6-time" />
+        <input semantic="OUTPUT" source="#gt_tick6-pose" />
+        <input semantic="INTERPOLATION" source="#gt_tick6-blend" />
+      </sampler>
+      <channel source="#gt_tick6-sampler" target="gt_tick6/matrix" />
+    </animation>
+    <animation id="gt_tick7-anim" name="gt_tick7">
+      <source id="gt_tick7-time">
+        <float_array id="gt_tick7-time-array" count="13">0 0.0833333 0.1666667 0.25 0.3333333 0.4166667 0.5 0.5833333 0.6666667 0.75 0.8333333 0.9166667 1</float_array>
+        <technique_common>
+          <accessor source="#gt_tick7-time-array" count="13" stride="1">
+            <param name="TIME" type="float" />
+          </accessor>
+        </technique_common>
+      </source>
+      <source id="gt_tick7-pose">
+        <float_array id="gt_tick7-pose-array" count="208">1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1</float_array>
+        <technique_common>
+          <accessor source="#gt_tick7-pose-array" count="13" stride="16">
+            <param name="TRANSFORM" type="float4x4" />
+          </accessor>
+        </technique_common>
+      </source>
+      <source id="gt_tick7-blend">
+        <Name_array id="gt_tick7-blend-array" count="13">LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR</Name_array>
+        <technique_common>
+          <accessor source="#gt_tick7-blend-array" count="13" stride="1">
+            <param name="INTERPOLATION" type="name" />
+          </accessor>
+        </technique_common>
+      </source>
+      <sampler id="gt_tick7-sampler">
+        <input semantic="INPUT" source="#gt_tick7-time" />
+        <input semantic="OUTPUT" source="#gt_tick7-pose" />
+        <input semantic="INTERPOLATION" source="#gt_tick7-blend" />
+      </sampler>
+      <channel source="#gt_tick7-sampler" target="gt_tick7/matrix" />
+    </animation>
+    <animation id="gt_tick8-anim" name="gt_tick8">
+      <source id="gt_tick8-time">
+        <float_array id="gt_tick8-time-array" count="13">0 0.0833333 0.1666667 0.25 0.3333333 0.4166667 0.5 0.5833333 0.6666667 0.75 0.8333333 0.9166667 1</float_array>
+        <technique_common>
+          <accessor source="#gt_tick8-time-array" count="13" stride="1">
+            <param name="TIME" type="float" />
+          </accessor>
+        </technique_common>
+      </source>
+      <source id="gt_tick8-pose">
+        <float_array id="gt_tick8-pose-array" count="208">1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1</float_array>
+        <technique_common>
+          <accessor source="#gt_tick8-pose-array" count="13" stride="16">
+            <param name="TRANSFORM" type="float4x4" />
+          </accessor>
+        </technique_common>
+      </source>
+      <source id="gt_tick8-blend">
+        <Name_array id="gt_tick8-blend-array" count="13">LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR</Name_array>
+        <technique_common>
+          <accessor source="#gt_tick8-blend-array" count="13" stride="1">
+            <param name="INTERPOLATION" type="name" />
+          </accessor>
+        </technique_common>
+      </source>
+      <sampler id="gt_tick8-sampler">
+        <input semantic="INPUT" source="#gt_tick8-time" />
+        <input semantic="OUTPUT" source="#gt_tick8-pose" />
+        <input semantic="INTERPOLATION" source="#gt_tick8-blend" />
+      </sampler>
+      <channel source="#gt_tick8-sampler" target="gt_tick8/matrix" />
+    </animation>
+    <animation id="gt_tick9-anim" name="gt_tick9">
+      <source id="gt_tick9-time">
+        <float_array id="gt_tick9-time-array" count="13">0 0.0833333 0.1666667 0.25 0.3333333 0.4166667 0.5 0.5833333 0.6666667 0.75 0.8333333 0.9166667 1</float_array>
+        <technique_common>
+          <accessor source="#gt_tick9-time-array" count="13" stride="1">
+            <param name="TIME" type="float" />
+          </accessor>
+        </technique_common>
+      </source>
+      <source id="gt_tick9-pose">
+        <float_array id="gt_tick9-pose-array" count="208">1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1</float_array>
+        <technique_common>
+          <accessor source="#gt_tick9-pose-array" count="13" stride="16">
+            <param name="TRANSFORM" type="float4x4" />
+          </accessor>
+        </technique_common>
+      </source>
+      <source id="gt_tick9-blend">
+        <Name_array id="gt_tick9-blend-array" count="13">LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR</Name_array>
+        <technique_common>
+          <accessor source="#gt_tick9-blend-array" count="13" stride="1">
+            <param name="INTERPOLATION" type="name" />
+          </accessor>
+        </technique_common>
+      </source>
+      <sampler id="gt_tick9-sampler">
+        <input semantic="INPUT" source="#gt_tick9-time" />
+        <input semantic="OUTPUT" source="#gt_tick9-pose" />
+        <input semantic="INTERPOLATION" source="#gt_tick9-blend" />
+      </sampler>
+      <channel source="#gt_tick9-sampler" target="gt_tick9/matrix" />
+    </animation>
+    <animation id="gt_tick10-anim" name="gt_tick10">
+      <source id="gt_tick10-time">
+        <float_array id="gt_tick10-time-array" count="13">0 0.0833333 0.1666667 0.25 0.3333333 0.4166667 0.5 0.5833333 0.6666667 0.75 0.8333333 0.9166667 1</float_array>
+        <technique_common>
+          <accessor source="#gt_tick10-time-array" count="13" stride="1">
+            <param name="TIME" type="float" />
+          </accessor>
+        </technique_common>
+      </source>
+      <source id="gt_tick10-pose">
+        <float_array id="gt_tick10-pose-array" count="208">1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1</float_array>
+        <technique_common>
+          <accessor source="#gt_tick10-pose-array" count="13" stride="16">
+            <param name="TRANSFORM" type="float4x4" />
+          </accessor>
+        </technique_common>
+      </source>
+      <source id="gt_tick10-blend">
+        <Name_array id="gt_tick10-blend-array" count="13">LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR</Name_array>
+        <technique_common>
+          <accessor source="#gt_tick10-blend-array" count="13" stride="1">
+            <param name="INTERPOLATION" type="name" />
+          </accessor>
+        </technique_common>
+      </source>
+      <sampler id="gt_tick10-sampler">
+        <input semantic="INPUT" source="#gt_tick10-time" />
+        <input semantic="OUTPUT" source="#gt_tick10-pose" />
+        <input semantic="INTERPOLATION" source="#gt_tick10-blend" />
+      </sampler>
+      <channel source="#gt_tick10-sampler" target="gt_tick10/matrix" />
+    </animation>
+    <animation id="gt_tick11-anim" name="gt_tick11">
+      <source id="gt_tick11-time">
+        <float_array id="gt_tick11-time-array" count="13">0 0.0833333 0.1666667 0.25 0.3333333 0.4166667 0.5 0.5833333 0.6666667 0.75 0.8333333 0.9166667 1</float_array>
+        <technique_common>
+          <accessor source="#gt_tick11-time-array" count="13" stride="1">
+            <param name="TIME" type="float" />
+          </accessor>
+        </technique_common>
+      </source>
+      <source id="gt_tick11-pose">
+        <float_array id="gt_tick11-pose-array" count="208">1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 -0.024 0 0 0 1</float_array>
+        <technique_common>
+          <accessor source="#gt_tick11-pose-array" count="13" stride="16">
+            <param name="TRANSFORM" type="float4x4" />
+          </accessor>
+        </technique_common>
+      </source>
+      <source id="gt_tick11-blend">
+        <Name_array id="gt_tick11-blend-array" count="13">LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR</Name_array>
+        <technique_common>
+          <accessor source="#gt_tick11-blend-array" count="13" stride="1">
+            <param name="INTERPOLATION" type="name" />
+          </accessor>
+        </technique_common>
+      </source>
+      <sampler id="gt_tick11-sampler">
+        <input semantic="INPUT" source="#gt_tick11-time" />
+        <input semantic="OUTPUT" source="#gt_tick11-pose" />
+        <input semantic="INTERPOLATION" source="#gt_tick11-blend" />
+      </sampler>
+      <channel source="#gt_tick11-sampler" target="gt_tick11/matrix" />
+    </animation>
+    <animation id="gt_bar0-anim" name="gt_bar0">
+      <source id="gt_bar0-time">
+        <float_array id="gt_bar0-time-array" count="13">0 0.0833333 0.1666667 0.25 0.3333333 0.4166667 0.5 0.5833333 0.6666667 0.75 0.8333333 0.9166667 1</float_array>
+        <technique_common>
+          <accessor source="#gt_bar0-time-array" count="13" stride="1">
+            <param name="TIME" type="float" />
+          </accessor>
+        </technique_common>
+      </source>
+      <source id="gt_bar0-pose">
+        <float_array id="gt_bar0-pose-array" count="208">1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0.024 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0.024 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0.024 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0.024 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0.024 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0.024 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0.024 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0.024 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0.024 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0.024 0 0 1 0 0 0 0 1</float_array>
+        <technique_common>
+          <accessor source="#gt_bar0-pose-array" count="13" stride="16">
+            <param name="TRANSFORM" type="float4x4" />
+          </accessor>
+        </technique_common>
+      </source>
+      <source id="gt_bar0-blend">
+        <Name_array id="gt_bar0-blend-array" count="13">LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR</Name_array>
+        <technique_common>
+          <accessor source="#gt_bar0-blend-array" count="13" stride="1">
+            <param name="INTERPOLATION" type="name" />
+          </accessor>
+        </technique_common>
+      </source>
+      <sampler id="gt_bar0-sampler">
+        <input semantic="INPUT" source="#gt_bar0-time" />
+        <input semantic="OUTPUT" source="#gt_bar0-pose" />
+        <input semantic="INTERPOLATION" source="#gt_bar0-blend" />
+      </sampler>
+      <channel source="#gt_bar0-sampler" target="gt_bar0/matrix" />
+    </animation>
+    <animation id="gt_bar1-anim" name="gt_bar1">
+      <source id="gt_bar1-time">
+        <float_array id="gt_bar1-time-array" count="13">0 0.0833333 0.1666667 0.25 0.3333333 0.4166667 0.5 0.5833333 0.6666667 0.75 0.8333333 0.9166667 1</float_array>
+        <technique_common>
+          <accessor source="#gt_bar1-time-array" count="13" stride="1">
+            <param name="TIME" type="float" />
+          </accessor>
+        </technique_common>
+      </source>
+      <source id="gt_bar1-pose">
+        <float_array id="gt_bar1-pose-array" count="208">1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0.024 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0.024 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0.024 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0.024 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0.024 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0.024 0 0 1 0 0 0 0 1</float_array>
+        <technique_common>
+          <accessor source="#gt_bar1-pose-array" count="13" stride="16">
+            <param name="TRANSFORM" type="float4x4" />
+          </accessor>
+        </technique_common>
+      </source>
+      <source id="gt_bar1-blend">
+        <Name_array id="gt_bar1-blend-array" count="13">LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR</Name_array>
+        <technique_common>
+          <accessor source="#gt_bar1-blend-array" count="13" stride="1">
+            <param name="INTERPOLATION" type="name" />
+          </accessor>
+        </technique_common>
+      </source>
+      <sampler id="gt_bar1-sampler">
+        <input semantic="INPUT" source="#gt_bar1-time" />
+        <input semantic="OUTPUT" source="#gt_bar1-pose" />
+        <input semantic="INTERPOLATION" source="#gt_bar1-blend" />
+      </sampler>
+      <channel source="#gt_bar1-sampler" target="gt_bar1/matrix" />
+    </animation>
+    <animation id="gt_bar2-anim" name="gt_bar2">
+      <source id="gt_bar2-time">
+        <float_array id="gt_bar2-time-array" count="13">0 0.0833333 0.1666667 0.25 0.3333333 0.4166667 0.5 0.5833333 0.6666667 0.75 0.8333333 0.9166667 1</float_array>
+        <technique_common>
+          <accessor source="#gt_bar2-time-array" count="13" stride="1">
+            <param name="TIME" type="float" />
+          </accessor>
+        </technique_common>
+      </source>
+      <source id="gt_bar2-pose">
+        <float_array id="gt_bar2-pose-array" count="208">1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0.024 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0.024 0 0 1 0 0 0 0 1</float_array>
+        <technique_common>
+          <accessor source="#gt_bar2-pose-array" count="13" stride="16">
+            <param name="TRANSFORM" type="float4x4" />
+          </accessor>
+        </technique_common>
+      </source>
+      <source id="gt_bar2-blend">
+        <Name_array id="gt_bar2-blend-array" count="13">LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR</Name_array>
+        <technique_common>
+          <accessor source="#gt_bar2-blend-array" count="13" stride="1">
+            <param name="INTERPOLATION" type="name" />
+          </accessor>
+        </technique_common>
+      </source>
+      <sampler id="gt_bar2-sampler">
+        <input semantic="INPUT" source="#gt_bar2-time" />
+        <input semantic="OUTPUT" source="#gt_bar2-pose" />
+        <input semantic="INTERPOLATION" source="#gt_bar2-blend" />
+      </sampler>
+      <channel source="#gt_bar2-sampler" target="gt_bar2/matrix" />
+    </animation>
+  </library_animations>
+  <library_visual_scenes>
+    <visual_scene id="Gauge" name="Gauge">
+      <node id="gt_tick0" name="gt_tick0" sid="gt_tick0" type="JOINT">
+        <matrix sid="matrix">1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1</matrix>
+      </node>
+      <node id="gt_tick1" name="gt_tick1" sid="gt_tick1" type="JOINT">
+        <matrix sid="matrix">1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1</matrix>
+      </node>
+      <node id="gt_tick2" name="gt_tick2" sid="gt_tick2" type="JOINT">
+        <matrix sid="matrix">1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1</matrix>
+      </node>
+      <node id="gt_tick3" name="gt_tick3" sid="gt_tick3" type="JOINT">
+        <matrix sid="matrix">1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1</matrix>
+      </node>
+      <node id="gt_tick4" name="gt_tick4" sid="gt_tick4" type="JOINT">
+        <matrix sid="matrix">1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1</matrix>
+      </node>
+      <node id="gt_tick5" name="gt_tick5" sid="gt_tick5" type="JOINT">
+        <matrix sid="matrix">1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1</matrix>
+      </node>
+      <node id="gt_tick6" name="gt_tick6" sid="gt_tick6" type="JOINT">
+        <matrix sid="matrix">1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1</matrix>
+      </node>
+      <node id="gt_tick7" name="gt_tick7" sid="gt_tick7" type="JOINT">
+        <matrix sid="matrix">1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1</matrix>
+      </node>
+      <node id="gt_tick8" name="gt_tick8" sid="gt_tick8" type="JOINT">
+        <matrix sid="matrix">1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1</matrix>
+      </node>
+      <node id="gt_tick9" name="gt_tick9" sid="gt_tick9" type="JOINT">
+        <matrix sid="matrix">1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1</matrix>
+      </node>
+      <node id="gt_tick10" name="gt_tick10" sid="gt_tick10" type="JOINT">
+        <matrix sid="matrix">1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1</matrix>
+      </node>
+      <node id="gt_tick11" name="gt_tick11" sid="gt_tick11" type="JOINT">
+        <matrix sid="matrix">1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1</matrix>
+      </node>
+      <node id="gt_bar0" name="gt_bar0" sid="gt_bar0" type="JOINT">
+        <matrix sid="matrix">1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1</matrix>
+      </node>
+      <node id="gt_bar1" name="gt_bar1" sid="gt_bar1" type="JOINT">
+        <matrix sid="matrix">1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1</matrix>
+      </node>
+      <node id="gt_bar2" name="gt_bar2" sid="gt_bar2" type="JOINT">
+        <matrix sid="matrix">1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1</matrix>
+      </node>
+    </visual_scene>
+  </library_visual_scenes>
+  <scene>
+    <instance_visual_scene url="#Gauge" />
+  </scene>
+</COLLADA>

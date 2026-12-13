@@ -124,6 +124,7 @@ local function body(id,z)
         getVelocity=function() return vec(0,0,0) end, getAngularVelocity=function() return vec(0,0,0) end,
         getLocalAabb=function() return vec(0,0,0),vec(10,2,2) end,
         getCreationId=function() return 42 end,
+        getCreationJoints=function() return {} end,
         getCreationBodies=function(b) return b.group or {b} end
     }
 end
@@ -335,75 +336,161 @@ t:server_onFixedUpdate(0.025)
 assert(t.count==2 and applied==1)
 print("Chassis load assistance and separate active, frozen and detached sections passed")
 
+-- A right click pins the first valid hit without ever starting a grab.
+local direct={action="pin",x=0,y=0,z=0,dx=1,dy=0,dz=0}
+local notice
+t:server_onCreate()
+t.network.sendToClient=function(_,p,name,data)
+    assert(p==owner and name=="cl_notice")
+    notice=data
+end
+t.network.sendToClients=function() error("Direct pin broadcast a beam") end
+hit=body(6,0)
+t:sv_action(direct,third)
+t:sv_action({action="pin"},owner)
+assert(t.count==0 and not notice)
+hit.isOnLift=function() return true end
+t:sv_action(direct,owner)
+assert(t.count==0 and notice.missed)
+hit.isOnLift=noop
+local cast=sm.physics.raycast
+sm.physics.raycast=function() return true,{type="character"} end
+t:sv_action(direct,owner)
+assert(t.count==0 and notice.missed)
+sm.physics.raycast=cast
+t:sv_action(direct,owner)
+local saved=t.pins[hit.id]
+assert(saved and saved.pinned and not t.grab and t.count==1 and notice.frozen and not hit.impulse)
+assert((saved.position-hit:getCenterOfMassPosition()):length()==0)
+t:server_onFixedUpdate(0.025)
+assert(hit.impulse and hit.impulse.x==0 and hit.impulse.y==0)
+t:sv_action(direct,owner)
+assert(t.count==0 and not t.pins[hit.id] and not t.grab and notice.text=="Unfrozen")
+hit.impulse=nil
+t:server_onFixedUpdate(0.025)
+assert(not hit.impulse)
+t:sv_action(direct,owner)
+assert(t.count==1 and t.pins[hit.id]~=saved and notice.frozen)
+for id=7,22 do
+    hit=body(id,0)
+    t:sv_action(direct,owner)
+end
+assert(t.count==16 and not t.pins[22] and not notice.frozen)
+t.network.sendToClients=noop
+hit=saved.part.body
+t:sv_action(direct,owner)
+assert(t.count==15 and not t.pins[hit.id] and not t.grab)
+t:sv_action(direct,owner)
+assert(t.count==16 and t.pins[hit.id])
+t:sv_action(grab,owner)
+assert(t.grab and not t.pins[hit.id] and t.count==15)
+t:sv_action(direct,owner)
+assert(t.grab and t.count==15)
+t:sv_action(freeze,owner)
+assert(not t.grab and t.count==16 and notice.frozen)
+print("Direct freeze and unfreeze, invalid hits, capacity and re-grab passed")
+
 -- Exercise client feedback with the camera and sound engine stubbed out.
 updateFpAnimations, updateTpAnimations = noop, noop
-t.hold, t.equipped, t.aperture, t.phase = nil, true, 0, 0
-t.network.sendToServer = noop
+t.hold, t.equipped, t.aperture, t.phase, t.charge = nil, true, 0, 0, 0
+local message
+t.network.sendToServer=function(_,name,msg) assert(name=="sv_action"); message=msg end
 t.tool.isLocal = function() return true end
-t.tool.isInFirstPersonView = t.tool.isLocal
-sm.camera.getPosition = sm.localPlayer.getRaycastStart
+local camera=vec(1,2,3)
+sm.camera.getPosition = function() return camera end
 sm.camera.getDirection = sm.localPlayer.getDirection
 sm.localPlayer.getPlayer = function() return owner end
 sm.gui.displayAlertText = noop
 sm.physics.raycast = function() return false end
-local fpPose, tpPose, cues, live = nil, nil, {}, {}
+local fpPose,tpPose,fpGauge,tpGauge,live
 t.tool.updateFpAnimation = function(_,name,time)
-    assert(name=="gravity_claws_fp")
-    fpPose=time
+    if name=="gravity_claws_fp" then fpPose=time
+    elseif name=="gravity_gauge_fp" then fpGauge=time
+    else error(name) end
 end
 t.tool.updateAnimation = function(_,name,time)
-    assert(name=="gravity_claws_tp")
-    tpPose=time
+    if name=="gravity_claws_tp" then tpPose=time
+    elseif name=="gravity_gauge_tp" then tpGauge=time
+    else error(name) end
+end
+local function sound(name,localCue)
+    return {
+        name=name,localCue=localCue,
+        setPosition=function(e,pos) e.pos=pos end,
+        setVelocity=function(e,v) e.velocity=v end,
+        start=function(e) assert(not live and e.pos); live=e end,
+        stopImmediate=function(e) e.stopped=true end,
+        destroy=function(e) assert(e.stopped and live==e); live=nil end
+    }
 end
 sm.effect = {
-    playEffect=function(name) cues[#cues+1]=name end,
-    createEffect=function(name)
-        return {
-            setPosition=noop,
-            setParameter=function(e,key,value) assert(key=="rpm"); e.rpm=value end,
-            start=function(e) assert(not live[name]); live[name]=e end,
-            stop=function(e) assert(name=="GravityTool - Miss"); e.stopped=true end,
-            stopImmediate=function(e) assert(name=="GravityTool - Field"); e.stopped=true end,
-            destroy=function(e) assert(e.stopped and live[name]==e); live[name]=nil end
-        }
-    end
+    createEffect2D=function(name) return sound(name,true) end,
+    createEffect=function(name) return sound(name,false) end
 }
+t:client_onEquippedUpdate(0,1)
+assert(message.action=="pin" and message.dy==1 and not t.hold and not live)
+t:cl_notice({frozen=true})
+assert(live.localCue and live.name=="GravityTool - Freeze")
+t:client_onUpdate(0.3)
+assert(not live and fpGauge==0)
 t:client_onEquippedUpdate(1,0)
-t:client_onUpdate(0.1)
-assert(live["GravityTool - Miss"] and fpPose>0 and fpPose<0.4 and tpPose==fpPose)
+camera=vec(50,60,70)
+owner.character.getVelocity=function() return vec(0,20,0) end
+t:client_onUpdate(0.08)
+assert(live.localCue and live.name=="GravityTool - Miss" and live.pos.x==50 and live.velocity.y==20)
+assert(fpPose>0 and fpPose<0.4 and tpPose==fpPose and fpGauge==0)
 for i=1,20 do t:client_onUpdate(0.02) end
-assert(not next(live) and fpPose==0 and tpPose==0)
+assert(not live and fpPose==0 and tpPose==0)
 t.hold={}
 t:cl_notice({stop=true})
-assert(t.missSound and not t.hold)
+assert(t.cue=="Miss" and not t.hold)
 t.hold={}
 t:cl_beam({body=frame})
-assert(not t.missSound and t.hold.confirmed and cues[1]=="GravityTool - Engage")
+assert(not t.missTime and t.hold.confirmed and live.name=="GravityTool - Field" and live.localCue)
 local draw=t.cl_drawBeam
 t.cl_drawBeam=noop
-t:client_onUpdate(0.2)
-local open,rpm=fpPose,t.fieldSound.rpm
+t:client_onUpdate(0.12)
+assert(fpGauge==0.5 and tpGauge==fpGauge)
 t:client_onUpdate(0.08)
-assert(open>0.75 and fpPose>0.75 and open~=fpPose and tpPose==fpPose and t.fieldSound.rpm~=rpm)
+local open,loop=fpPose,live
+camera=vec(120,50,-150)
+t:client_onUpdate(0.08)
+assert(open>0.75 and fpPose>0.75 and open~=fpPose and tpPose==fpPose and fpGauge>0.99)
+assert((live.pos-camera):length()==0)
+for i=1,10 do
+    t:cl_release(false)
+    t:client_onUpdate(0.07)
+    assert(live==loop and live.pos.y>camera.y and live.pos.x==camera.x and fpGauge<0.51)
+    t:cl_beam({})
+    t.hold={}
+    t:cl_beam({body=frame})
+    t:client_onUpdate(0.25)
+    assert(live==loop and not t.fade and (live.pos-camera):length()==0)
+end
 t:cl_beam({})
 t:cl_notice({stop=true})
-assert(not next(live) and #cues==2 and cues[2]=="GravityTool - Release")
+t:client_onUpdate(0.15)
+assert(not live and tpGauge==0)
+t:cl_beam({body=frame})
+assert(not live, "Late confirmation started a released grab")
+t.hold={player=true}
 t:cl_beam({playerTarget=target})
 t:client_onUnequip()
-assert(not next(live) and #cues==3)
+assert(not live)
 t:cl_beam({body=frame})
-assert(not next(live))
+assert(not live)
 t.equipped=true
 t:client_onEquippedUpdate(1,0)
 t:client_onDestroy()
-assert(not next(live))
--- A remote grab should drive only the third-person track and stop on target loss.
+assert(not live)
+-- A remote grab drives only the third-person track and uses spatial sound.
 t.cl_drawBeam=draw
 t.equipped=true
 t.tool.isLocal=function() return false end
-t.tool.getTpBonePos=sm.camera.getPosition
+t.tool.getTpBonePos=function() return vec(7,0,0) end
 t.tool.updateFpAnimation=function() error("Remote tool changed local claw pose") end
 t:cl_beam({body={gone=true}})
+assert(not live.localCue and live.pos.x==7)
 t:client_onUpdate(0.2)
-assert(not next(live) and not t.beam and tpPose==0)
-print("Claw motion and sound on miss, rejection, grab, drop, unequip, destruction and lost target passed")
+assert(not live and not t.beam and tpPose==0)
+print("Gauge, listener tracking, single-loop re-grabs, fade, freeze, misses and cleanup passed")

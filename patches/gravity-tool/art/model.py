@@ -74,15 +74,18 @@ for z,r,l,c in [
 ]:
     drum((0,center,z),r,l,c,n=16)
 for z in (.358,.435,.512):
-    drum((0,center,z),.211,.032,8,.006,16)
+    drum((0,center,z),.211,.032,1,.006,16)
 # Rear instrument panel visible in first person.
-for z,r,l,c in [(-.167,.204,.049,3),(-.193,.175,.03,0),(-.21,.107,.018,10),
-                (-.222,.08,.016,8),(-.233,.044,.015,9)]:
+for z,r,l,c in [(-.167,.204,.049,3),(-.193,.175,.03,0),(-.21,.107,.018,1),
+                (-.222,.08,.016,0),(-.233,.044,.015,2)]:
     drum((0,center,z),r,l,c,n=16)
 for i in range(12):
-    angle=pi*i/6
-    box((.14*cos(angle),center+.14*sin(angle),-.212),(.034,.022,.012),
-        8 if i<9 else 2,spin=angle)
+    angle=pi*(i-2.5)/6
+    pos=(.14*cos(angle),center+.14*sin(angle))
+    box((*pos,-.212),(.039,.025,.012),1,spin=angle)
+    channel = f"gt_tick{i}"
+    box((*pos,-.193),(.035,.021,.009),8,spin=angle)
+    channel = "jnt_fertilizer"
 # Grip, battery heel, and guarded switch.
 box((0,-.127,0),(.212,.246,.60),11,.28,Y)
 for i in range(5):
@@ -102,7 +105,10 @@ for side in (-1,1):
     box((side*.16,-.415,.038),(.044,.185,.023),8,.1,X)
 box((0,center+.272,.065),(.17,.053,.209),1)
 for i in range(3):
-    box((0,center+.301,.002+i*.058),(.101,.016,.027),8 if i<2 else 9)
+    box((0,center+.301,.002+i*.058),(.101,.016,.027),0)
+    channel = f"gt_bar{i}"
+    box((0,center+.282,.002+i*.058),(.095,.012,.023),8)
+    channel = "jnt_fertilizer"
 # Three articulated jaws. The two outboard forks frame the aiming point.
 for index, angle in enumerate(jaws):
     channel = "gt_collar"
@@ -120,13 +126,12 @@ for index, angle in enumerate(jaws):
     rail(.257,.516,.44,.75,.155,.109,5)
     channel = f"gt_jaw{index}"
     rail(.406,.774,.46,1.149,.133,.104,2)
-    rail(.453,.786,.504,1.132,.156,.07,4)
-    rail(.367,.858,.4,1.107,.087,.032,8)
+    rail(.453,.786,.504,1.132,.156,.07,2)
+    rail(.367,.858,.4,1.107,.087,.032,0)
     rail(.461,1.132,.276,1.399,.15,.106,5)
     rail(.422,1.115,.23,1.395,.126,.036,0)
-    rail(.285,1.339,.227,1.423,.157,.128,1)
-    rail(.229,1.317,.17,1.398,.131,.044,8)
-    rail(.214,1.349,.18,1.393,.115,.033,9)
+    rail(.285,1.339,.227,1.423,.157,.128,11)
+    rail(.229,1.317,.17,1.398,.131,.044,0)
     for radius,z,r in [(.404,.771,.112),(.46,1.135,.088)]:
         drum(local(radius,z),r,.204,0,.01,10,side)
         for sign in (-1,1):
@@ -134,21 +139,14 @@ for index, angle in enumerate(jaws):
             drum(local(radius,z,sign*.118),r*.41,.019,1,.004,6,side)
     for i in range(3):
         rail(.472+.006*i,.916+.041*i,.475+.006*i,.93+.041*i,.132,.044,1)
+    # Hide the blue contacts inside the tips until the jaws open.
+    channel = f"gt_contact{index}"
+    rail(.248,1.345,.217,1.386,.118,.029,8)
+    rail(.395,.875,.425,1.09,.076,.025,8)
 
-    # An illuminated inlay rises through the dark hinge cap and spine.
-    channel = f"gt_lamp{index}"
-    for sign in (-1,1):
-        drum(local(.46,1.135,sign*.118),.033,.016,9,.004,10,side)
-    rail(.491,.865,.519,1.084,.072,.016,9)
-    rail(.432,1.191,.327,1.335,.087,.018,8)
-
-# Reveal a second set of ticks and a bright bezel as the field energizes.
+# Cyan center light and coil rings follow the claw stroke.
 channel = "gt_gauge"
-for i in range(12):
-    angle=pi*(i+.5)/6
-    box((.14*cos(angle),center+.14*sin(angle),-.187),(.037,.017,.012),
-        9,spin=angle)
-drum((0,center,-.178),.111,.007,8,.002,24)
+drum((0,center,-.195),.073,.009,8,.002,24)
 channel = "gt_coil"
 for z in (.358,.435,.512):
     drum((0,center,z),.197,.030,8,.004,20)

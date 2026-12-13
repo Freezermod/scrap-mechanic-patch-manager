@@ -22,6 +22,14 @@
         {
           "name": "gravity_claws_tp",
           "file": "$CONTENT_DATA/Objects/GravityTool/Claws.dae"
+        },
+        {
+          "name": "gravity_gauge_fp",
+          "file": "$CONTENT_DATA/Objects/GravityTool/Gauge.dae"
+        },
+        {
+          "name": "gravity_gauge_tp",
+          "file": "$CONTENT_DATA/Objects/GravityTool/Gauge.dae"
         }
       ],
       "includes": [

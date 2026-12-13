@@ -18,29 +18,64 @@ local fp, tp = rig("fp"), rig("tp")
 sm.tool.preloadRenderables(fp)
 sm.tool.preloadRenderables(tp)
 
--- Use the hand attachment for spatial audio. The first-person mesh is
--- rendered with its own projection, so keep local cues near the listener.
-local function soundPosition(tool)
-    if tool:isLocal() and tool:isInFirstPersonView() then
-        return sm.camera.getPosition() + sm.camera.getDirection()*0.6
+-- The stock events still attenuate with distance even on a 2D effect.
+-- Keep local audio centered on the listener in either camera mode. The
+-- short release envelope uses the event's own rolloff along that axis.
+local function placeSound(self, fade)
+    if self.tool:isLocal() then
+        local distance = 36 * fade * fade
+        self.sound:setPosition(sm.camera.getPosition() + sm.camera.getDirection()*distance)
+        -- FMOD uses character velocity for the listener. Camera deltas
+        -- include interpolation jitter and introduce a pitch wobble.
+        local character = sm.localPlayer.getPlayer().character
+        if character and sm.exists(character) then self.sound:setVelocity(character:getVelocity()) end
+    else
+        self.sound:setPosition(self.tool:getTpBonePos("jnt_fertilizer"))
     end
-    return tool:getTpBonePos("jnt_fertilizer")
 end
 
-local function endMiss(self)
-    if self.missSound then
-        self.missSound:stop()
-        self.missSound:destroy()
+local function stopSound(self)
+    if self.sound then
+        self.sound:stopImmediate()
+        self.sound:destroy()
+        self.sound, self.cue, self.fade = nil, nil, nil
     end
-    self.missSound, self.missTime = nil, nil
+end
+
+-- One managed voice per tool. Reversing a drop resumes the same loop
+-- instead of stacking a second attack on top of the first.
+local function playSound(self, cue)
+    local resume = cue == "Field" and self.cue == cue
+    if not resume then
+        stopSound(self)
+        local create = self.tool:isLocal() and sm.effect.createEffect2D or sm.effect.createEffect
+        self.sound = create("GravityTool - " .. cue)
+        self.cue = cue
+    end
+    placeSound(self, 0)
+    if not resume then self.sound:start() end
+    self.soundAge, self.fade = 0, nil
+end
+
+local function updateSound(self, dt)
+    if not self.sound then return end
+    self.soundAge = self.soundAge + dt
+    local fade = 0
+    if self.fade then
+        self.fade = self.fade + dt
+        fade = self.fade / 0.14
+    elseif self.cue == "Miss" then
+        fade = math.max(0, (self.soundAge - 0.095) / 0.05)
+    elseif self.cue == "Freeze" then
+        fade = math.max(0, (self.soundAge - 0.195) / 0.09)
+    end
+    if fade >= 1 then stopSound(self) else placeSound(self, fade) end
 end
 
 local function miss(self)
     if not self.equipped or self.beam or self.missTime then return end
     self.missTime = 0
-    self.missSound = sm.effect.createEffect("GravityTool - Miss")
-    self.missSound:setPosition(soundPosition(self.tool))
-    self.missSound:start()
+    playSound(self, "Miss")
 end
 
 local function updateClaws(self, dt)
@@ -49,14 +84,12 @@ local function updateClaws(self, dt)
         self.phase = (self.phase + dt * 2*math.pi*6.4) % (2*math.pi)
         local wave = math.sin(self.phase)
         target = 0.82 + 0.032*wave
-        self.fieldSound:setPosition(soundPosition(self.tool))
-        self.fieldSound:setParameter("rpm", 0.34 + 0.018*wave)
     elseif self.missTime then
         self.missTime = self.missTime + dt
         if self.missTime < 0.13 then
             target = 0.36
         else
-            endMiss(self)
+            self.missTime = nil
         end
     elseif self.hold then
         -- A slight preload while waiting for a remote host to confirm.
@@ -74,15 +107,20 @@ local function updateClaws(self, dt)
     local blend = u*u*(3-2*u)
     local kick = self.beam and 0.12*math.sin(math.pi*u^3) or 0
     self.aperture = math.min(0.999, self.from + (target-self.from)*blend + kick)
+    -- Keep the dial independent of vibration and partial strokes on misses.
+    self.charge = self.beam and math.min(0.999, self.charge + dt/0.24)
+        or math.max(0, self.charge - dt/0.14)
     if self.tool:isLocal() then
+        self.tool:updateFpAnimation("gravity_gauge_fp", self.charge, 1, false)
         self.tool:updateFpAnimation("gravity_claws_fp", self.aperture, 1, false)
     end
+    self.tool:updateAnimation("gravity_gauge_tp", self.charge, 1)
     self.tool:updateAnimation("gravity_claws_tp", self.aperture, 1)
 end
 
 function GravityTool.client_onEquip(self)
     self.equipped = true
-    self.phase, self.aperture, self.strokeState = 0, 0, nil
+    self.phase, self.aperture, self.charge, self.strokeState = 0, 0, 0, nil
     self.tool:setTpRenderables(tp)
     if self.tool:isLocal() then self.tool:setFpRenderables(fp) end
     for _, name in ipairs({"idle","idleRelaxed","runFwd","runBwd","sprint","jump","jumpUp","jumpDown",
@@ -106,12 +144,15 @@ function GravityTool.client_onUpdate(self, dt)
     updateTpAnimations(self.tp, self.equipped, dt)
     updateFpAnimations(self.fp, self.equipped, dt)
     if self.beam then self:cl_drawBeam(dt) end
-    if self.equipped then updateClaws(self, dt) end
+    if self.equipped then
+        updateClaws(self, dt)
+        updateSound(self, dt)
+    end
 end
 
 function GravityTool.client_onUnequip(self)
-    self.equipped = false
-    endMiss(self)
+    self.equipped, self.missTime = false, nil
+    stopSound(self)
     if self.tp then setTpAnimation(self.tp, "unequip", 0.15) end
     if self.fp then setFpAnimation(self.fp, "unequip", 0.15) end
     if self.hold then self:cl_release(false) end
@@ -119,19 +160,16 @@ function GravityTool.client_onUnequip(self)
 end
 
 function GravityTool.client_onDestroy(self)
-    self.equipped = false
-    endMiss(self)
+    self.equipped, self.missTime = false, nil
+    stopSound(self)
     if self.hold and sm.localPlayer.gravityInput then sm.localPlayer.gravityInput(false, false) end
     self:cl_stopBeam()
 end
 
 function GravityTool.cl_stopBeam(self)
-    if self.fieldSound then
-        -- The motor has a long coast-down. Use the short release cue instead.
-        self.fieldSound:stopImmediate()
-        self.fieldSound:destroy()
-        self.fieldSound = nil
-        if self.equipped then sm.effect.playEffect("GravityTool - Release", soundPosition(self.tool)) end
+    if self.beam and self.cue == "Field" then
+        if self.tool:isLocal() and self.equipped then self.fade = 0
+        else stopSound(self) end
     end
     self.beam = nil
     if self.lines then
@@ -143,14 +181,12 @@ end
 function GravityTool.cl_beam(self, data)
     self:cl_stopBeam()
     if not self.equipped or not (data.body or data.playerTarget) then return end
-    endMiss(self)
+    -- A short click can be released before the host replies.
+    if self.tool:isLocal() and not self.hold then return end
+    self.missTime = nil
     self.beam, self.phase = data, 0
     if self.hold then self.hold.confirmed = true end
-    local pos = soundPosition(self.tool)
-    sm.effect.playEffect("GravityTool - Engage", pos)
-    self.fieldSound = sm.effect.createEffect("GravityTool - Field")
-    self.fieldSound:setPosition(pos)
-    self.fieldSound:start()
+    playSound(self, "Field")
 end
 
 -- Project a textured ribbon across the view like the Connect Tool's
@@ -382,6 +418,14 @@ function GravityTool.cl_release(self, freeze)
 end
 
 function GravityTool.cl_notice(self, msg)
+    if self.equipped and not self.hold and not self.beam then
+        if msg.frozen then
+            self.missTime = nil
+            playSound(self, "Freeze")
+        elseif msg.missed then
+            miss(self)
+        end
+    end
     if msg.stop then
         if self.hold and not self.hold.confirmed then miss(self) end
         clearHold(self)
@@ -391,6 +435,10 @@ end
 
 function GravityTool.client_onEquippedUpdate(self, primary, secondary)
     local state = sm.tool.interactState
+    if secondary == state.start and not self.hold then
+        self.network:sendToServer("sv_action", rayMessage("pin"))
+        return true, true
+    end
     if primary == state.start and not self.hold then
         local origin, dir = aim()
         local ok, result = sm.physics.raycast(origin, origin + dir * RANGE, sm.localPlayer.getPlayer().character)
@@ -668,6 +716,32 @@ local function hingedPose(h)
     return link.anchor + turn * (link.center - link.anchor), turn * link.rotation
 end
 
+local function unpin(self, body)
+    if not self.pins[body.id] then return false end
+    self.pins[body.id] = nil
+    self.count = self.count - 1
+    return true
+end
+
+-- Both freeze paths pin the host's current pose. A direct pin never
+-- starts a grab, broadcasts a beam or pulls the body toward the player.
+local function freezeBody(self, player, h)
+    local body = h.part.body
+    local text, frozen
+    if self.count >= 16 then
+        text = "Grab and release a frozen body first"
+    else
+        h.position, h.rotation = body:getCenterOfMassPosition(), body.worldRotation
+        h.part.offset = ZERO
+        h.character, h.link, h.pinned = nil, nil, true
+        self.pins[body.id] = h
+        self.count = self.count + 1
+        text, frozen = "Frozen", true
+    end
+    if self.grab == h then self:sv_end() end
+    self.network:sendToClient(player, "cl_notice", {text=text, frozen=frozen})
+end
+
 function GravityTool.sv_action(self, msg, player)
     if player ~= self.tool:getOwner() or type(msg) ~= "table" then return end
     local h = self.grab
@@ -676,20 +750,9 @@ function GravityTool.sv_action(self, msg, player)
     if not char or not sm.exists(char) then self:sv_end("Released"); return end
     if msg.action == "freeze" then
         if not h or h.playerTarget then self:sv_end(); return end
-        if self.count >= 16 then
-            self:sv_end("Grab and release a frozen body first")
-            return
-        end
-        -- Freeze what is visible now, even half way through a fast drag.
         local body = h.part.body
         if not movable(body) or body:getMass() ~= h.part.mass then self:sv_end("Released"); return end
-        h.position, h.rotation = body:getCenterOfMassPosition(), body.worldRotation
-        h.part.offset = vec(0,0,0)
-        h.character, h.link, h.pinned = nil, nil, true
-        self.pins[body.id] = h
-        self.count = self.count + 1
-        self:sv_end("Frozen")
-        return
+        return freezeBody(self, player, h)
     end
     local origin, direction = validRay(msg, char)
     if not origin then
@@ -709,7 +772,9 @@ function GravityTool.sv_action(self, msg, player)
         h.position = origin + direction * h.distance
         return
     end
-    if msg.action ~= "grab" and msg.action ~= "player" then return end
+    local pin = msg.action == "pin"
+    if pin and (h or char:isDowned() or char:getLockingInteractable()) then return end
+    if not pin and msg.action ~= "grab" and msg.action ~= "player" then return end
     if h then self:sv_end() end
     local hit, result = sm.physics.raycast(origin, origin + direction * RANGE, char)
     if msg.action == "player" then
@@ -726,12 +791,23 @@ function GravityTool.sv_action(self, msg, player)
         self.network:sendToClient(target:getPlayer(), "cl_notice", {text="Gravity Tool • Crouch to break free"})
         return
     end
-    if not hit or result.type ~= "body" then self:sv_end("Aim at a movable body"); return end
-    local body = result:getBody()
-    if not movable(body) then self:sv_end("Aim at a movable body off the lift"); return end
-    if self.pins[body.id] then
-        self.pins[body.id] = nil
-        self.count = self.count - 1
+    local body = hit and result.type == "body" and result:getBody()
+    if not body or not movable(body) then
+        local text = "Aim at a movable body off the lift"
+        if pin then self.network:sendToClient(player, "cl_notice", {text=text, missed=true})
+        else self:sv_end(text) end
+        return
+    end
+    local wasPinned = unpin(self, body)
+    if pin and wasPinned then
+        self.network:sendToClient(player, "cl_notice", {text="Unfrozen"})
+        return
+    end
+    if pin then
+        local center = body:getCenterOfMassPosition()
+        local direct = {part=heldBody(body,center), distance=(result.pointWorld-origin):length()}
+        direct.assist = loadAssist(direct, self.pins)
+        return freezeBody(self, player, direct)
     end
     local pivot = result.pointWorld
     self.grab = {part=heldBody(body,pivot), link=pinnedLink(self,body,pivot),
