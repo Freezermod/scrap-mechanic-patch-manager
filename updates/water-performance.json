@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "id": "water-performance",
+  "name": "Water Performance (preview)",
+  "description": "Speeds up a native water-related spatial lookup in game build 0.7.3.776. Requires SM-DLL-Injector 1.8.",
+  "version": "0.1.0",
+  "entry_point": "water_performance.py",
+  "paths": [
+    "game"
+  ],
+  "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/water-performance-v0.1.0/water-performance-0.1.0.zip",
+  "sha256": "58a87e42bb39d235f83a63cf64b635a953662de15031659903ddbf29ba9aa5a2"
+}
