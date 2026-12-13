@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "id": "larger-block-selection",
+  "name": "Larger Block Selection",
+  "description": "Place or delete up to 80 × 80 blocks per drag. Requires SM-DLL-Injector 1.8 and game 0.7.3.776.",
+  "version": "0.1.0",
+  "entry_point": "larger_block_selection.py",
+  "paths": [
+    "game"
+  ],
+  "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/larger-block-selection-v0.1.0/larger-block-selection-0.1.0.zip",
+  "sha256": "898fe10a142ea8022a109826198d1cda223a2996d49cd95204acd2f0ecdba1ca"
+}
