@@ -1,6 +1,8 @@
 """Fetch and cache versioned patch packages from user-configured sources."""
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
+from functools import lru_cache
 import hashlib
 import io
 import json
@@ -19,6 +21,7 @@ from patch_manager_config import config_path
 
 PROJECT = Path(__file__).resolve().parent.parent
 REPOSITORY = "Freezermod/scrap-mechanic-patch-manager"
+OFFICIAL = f"https://raw.githubusercontent.com/{REPOSITORY}/main/catalog.json"
 BUNDLED = {
     "slim-connect-tool": ("Slim Connect Tool", "Thinner wires, gate symbols, and signal tracing.", ("game",),
                           "slim_connect_tool.py"),
@@ -209,8 +212,12 @@ def save_json(path, value):
             temporary.unlink(missing_ok=True)
 
 
+def read_document(source):
+    return json.loads(fetch(source, 128 * 1024))
+
+
 def read_manifest(source):
-    return Manifest.parse(json.loads(fetch(source, 128 * 1024)), source)
+    return Manifest.parse(read_document(source), source)
 
 
 def release_list(document, source):
@@ -246,35 +253,158 @@ def source_file():
     return config_path().with_name("patch-sources.json")
 
 
+def catalogs_file():
+    return config_path().with_name("patch-catalogs.json")
+
+
+def subscriptions():
+    return {OFFICIAL: {"patches": {}}, **local_json(catalogs_file(), {})}
+
+
+def source_entry(manifest, source):
+    return dict(source=source, name=manifest.name, description=manifest.description, paths=list(manifest.paths))
+
+
+@lru_cache(maxsize=1)
+def snapshot():
+    """The release includes public metadata, even for patches downloaded on demand."""
+    entries = {}
+    for path in sorted((PROJECT / "updates").glob("*.json")):
+        source = urljoin(OFFICIAL, f"updates/{path.name}")
+        manifest = Manifest.parse(local_json(path), source)
+        if manifest.id != path.stem:
+            raise ValueError(f"Patch ID differs from filename in {path.name}.")
+        entries[manifest.id] = source_entry(manifest, source)
+    return entries
+
+
 def catalog():
-    local_only = LOCAL_VERSIONS.keys() - DOWNLOADABLE.keys()
     patches = {
         key: dict(name=v[0], description=v[1], paths=v[2],
-                  source=None if key in local_only else f"github://{REPOSITORY}/main/updates/{key}.json")
+                  source=None if key in LOCAL_VERSIONS else f"github://{REPOSITORY}/main/updates/{key}.json")
         for key, v in (BUNDLED | DOWNLOADABLE).items()
     }
+    # Keep the public snapshot and explicit overrides ahead of third-party lists.
+    patches.update(snapshot())
+    for subscription in subscriptions().values():
+        for key, entry in subscription["patches"].items():
+            patches.setdefault(key, entry)
     for key, overrides in local_json(source_file(), {}).items():
         patches[identifier(key)] = {**patches.get(key, {}), **overrides}
     return patches
 
 
+def catalog_urls(document, source):
+    urls = document.get("patches") if isinstance(document, dict) else None
+    if not isinstance(urls, list) or document.get("schema") != 1 or len(urls) > 256:
+        raise ValueError("A schema 1 catalog must list up to 256 manifest URLs.")
+    result = []
+    for link in urls:
+        if not isinstance(link, str) or not link.strip():
+            raise ValueError("Each catalog entry must be a manifest URL.")
+        if source.startswith("github://") and not urlsplit(link).scheme:
+            relative_path(link)
+            link = source.rsplit("/", 1)[0] + "/" + link
+        url = urljoin(source, link)
+        validate_url(url)
+        if url == source or url in result:
+            raise ValueError("A catalog cannot repeat a manifest URL or reference itself.")
+        result.append(url)
+    return result
+
+
+def follow_catalog(source, document, *, subscribe=False):
+    """Fetch metadata only for new links. Never select a version or run a package."""
+    from filelock import FileLock
+
+    urls = catalog_urls(document, source)
+    known = {entry["source"] for entry in snapshot().values()}
+    known.update(entry["source"] for entry in catalog().values())
+    known.update(entry["source"] for entry in subscriptions().get(source, {}).get("patches", {}).values())
+    new = [url for url in urls if url not in known]
+    entries, errors = {}, {}
+    with ThreadPoolExecutor(max_workers=4) as workers:
+        tasks = {url: workers.submit(read_manifest, url) for url in new}
+        for url, task in tasks.items():
+            try:
+                manifest = task.result()
+            except (OSError, ValueError) as error:
+                errors[url] = str(error)
+                continue
+            if manifest.id in entries:
+                raise ValueError(f"Duplicate patch ID {manifest.id} in catalog.")
+            entries[manifest.id] = source_entry(manifest, url)
+
+    path = catalogs_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with FileLock(path.with_suffix(".lock"), timeout=5):
+        lists = subscriptions()
+        if not subscribe and lists.get(source, {}).get("paused"):
+            return {"catalog": source, "added": [], "errors": {}}
+        previous = lists.get(source, {}).get("patches", {})
+        combined = dict(previous)
+        current = catalog()
+        for key, entry in entries.items():
+            if key in current and tuple(current[key]["paths"]) != tuple(entry["paths"]):
+                raise ValueError(f"Catalog changes the install paths for {key}.")
+            if key in previous and previous[key]["source"] != entry["source"] and previous[key]["source"] in urls:
+                raise ValueError(f"Duplicate patch ID {key} in catalog.")
+            combined[key] = entry
+        updated = {"patches": combined}
+        if lists.get(source) != updated:
+            lists[source] = updated
+            save_json(path, lists)
+    return {"catalog": source, "added": sorted(entries.keys() - current.keys()), "errors": errors}
+
+
+def pause_catalog(source):
+    from filelock import FileLock
+
+    path = catalogs_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with FileLock(path.with_suffix(".lock"), timeout=5):
+        lists = subscriptions()
+        if source not in lists:
+            raise ValueError("Unknown catalog URL.")
+        lists[source]["paused"] = True
+        save_json(path, lists)
+
+
+def refresh_catalogs():
+    added, errors = [], {}
+    for source, subscription in subscriptions().items():
+        if subscription.get("paused"):
+            continue
+        try:
+            result = follow_catalog(source, read_document(source))
+            added.extend(result["added"])
+            errors.update(result["errors"])
+        except (ValueError, OSError) as error:
+            errors[source] = str(error)
+    return {"added": added, "errors": errors}
+
+
 def add_source(source, expected=None):
     from filelock import FileLock
 
-    manifest = read_manifest(source)
+    document = read_document(source)
+    if isinstance(document, dict) and "patches" in document:
+        if expected:
+            raise ValueError("Use Add a patch or catalog to subscribe to a list.")
+        return follow_catalog(source, document, subscribe=True)
+    manifest = Manifest.parse(document, source)
     if expected and manifest.id != expected:
         raise ValueError(f"This source describes {manifest.id}, expected {expected}.")
     path = source_file()
     path.parent.mkdir(parents=True, exist_ok=True)
     with FileLock(path.with_suffix(".lock"), timeout=5):
         entries = local_json(path, {})
-        previous = entries.get(manifest.id)
+        previous = catalog().get(manifest.id)
         if previous and tuple(previous["paths"]) != manifest.paths:
             raise ValueError("Sources for an existing patch must use the same install paths.")
-        entries[manifest.id] = dict(source=source, name=manifest.name,
-                                    description=manifest.description, paths=manifest.paths)
+        entries[manifest.id] = source_entry(manifest, source)
         save_json(path, entries)
-    return manifest
+    return {"patch": manifest.id, "version": manifest.version}
 
 
 def install_record(patch, game, user_data):

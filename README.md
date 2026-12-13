@@ -2,6 +2,8 @@
 
 The Linux x86-64 AppImage bundles Patch Manager, its local MCP server and optional patch installers for Scrap Mechanic. Download the manager from [GitHub Releases](https://github.com/Freezermod/scrap-mechanic-patch-manager/releases). The manager and patch sources live in this repository, with one directory per patch.
 
+Patch Manager 1.3.0 and later automatically discover patches from the [official catalog](catalog.json). Use **Refresh** to discover additions or **Check updates** to also check versions. See [patch catalogs](Patch-Manager/README.md#patch-catalogs) to follow another publisher.
+
 - [Patch Manager setup and updates](Patch-Manager/README.md)
 - [Noclip controls](Patch-Manager/README.md#noclip)
 - [Bullet Experiments solver profiles](patches/bullet-experiments/README.md)
@@ -17,7 +19,7 @@ The Linux x86-64 AppImage bundles Patch Manager, its local MCP server and option
 
 ## Publishing a patch
 
-Build the native DLL for the patch if it uses one. Run `python Patch-Manager/build_patch_releases.py --patch noclip --version 1.0.1` from the repository root. Upload the generated ZIP to the matching tag, such as `noclip-v1.0.1`. Once the asset is available, copy the generated JSON to `updates/noclip.json` and commit that manifest. Each patch has its own manifest and the other patch links remain usable when one patch is released.
+Build the native DLL for the patch if it uses one. Run `python Patch-Manager/build_patch_releases.py --patch noclip --version 1.0.1` from the repository root. Upload the generated ZIP to the matching tag, such as `noclip-v1.0.1`. Once the asset is available, copy the generated JSON to `updates/noclip.json` and run `python Patch-Manager/build_patch_releases.py --catalog`. Commit the manifest and any changes to `catalog.json` together. The catalog lists every published manifest in `updates/`, including optional patches. Each patch has its own manifest and the other patch links remain usable when one patch is released.
 
 The release builder carries earlier published versions forward from `updates/<patch>.json` in a flat `history` array. Each older release supplies `version`, `archive`, `sha256` and optionally `entry_point`. The patch ID and installation paths stay the same. Keep the older release assets available. Publish a new version whenever package contents change. A source can omit history if only the latest release should appear in the version picker.
 

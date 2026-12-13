@@ -41,6 +41,10 @@ def copy_payloads(projects):
     manager.mkdir(parents=True)
     for name in ("patch_manager.py", "patch_manager_gui.py", "patch_manager_config.py", "patch_sources.py"):
         shutil.copy2(HERE / name, manager / name)
+    # Include all published manifests for discovery on the first offline launch.
+    for manifest in (HERE.parent / "updates").glob("*.json"):
+        (projects / "updates").mkdir(exist_ok=True)
+        shutil.copy2(manifest, projects / "updates" / manifest.name)
     for patch in BUNDLED:
         for source, relative in package_files(patch):
             destination = projects / "patches" / patch / relative

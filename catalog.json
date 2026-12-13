@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "patches": [
+    "updates/bullet-experiments.json",
+    "updates/gravity-tool.json",
+    "updates/larger-block-selection.json",
+    "updates/multiplayer-sync.json",
+    "updates/networking-fix.json",
+    "updates/noclip.json",
+    "updates/physics-performance.json",
+    "updates/renderer-performance.json",
+    "updates/scrap-mechanics-mcp.json",
+    "updates/slim-connect-tool.json",
+    "updates/water-performance.json"
+  ]
+}

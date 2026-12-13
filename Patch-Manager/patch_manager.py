@@ -11,7 +11,8 @@ import zipfile
 from patch_manager_config import config_path
 from patch_sources import (
     BUNDLED, BUNDLED_VERSION, LOCAL_VERSIONS, add_source, bundled_path, cache_package, catalog, install_record,
-    installed_package, local_json, package_path, published_versions, read_manifest, save_json, version_key,
+    installed_package, local_json, package_path, pause_catalog, published_versions, read_manifest,
+    refresh_catalogs, save_json, version_key,
 )
 
 
@@ -285,20 +286,32 @@ def main():
     profile = commands.add_parser("profile")
     profile.add_argument("patch", choices=(BULLET_EXPERIMENTS,))
     profile.add_argument("key", choices=tuple(BULLET_PROFILES))
+    commands.add_parser("refresh", help="Discover new patches from subscribed catalogs")
+    commands.add_parser("pause-catalog").add_argument("url")
     add = commands.add_parser("add-source")
     add.add_argument("url")
     add.add_argument("--patch")
     args = parser.parse_args()
-    if args.action == "add-source":
+    if args.action in ("add-source", "pause-catalog", "refresh"):
         try:
-            manifest = add_source(args.url, args.patch)
+            if args.action == "refresh":
+                result = refresh_catalogs()
+            elif args.action == "pause-catalog":
+                pause_catalog(args.url)
+                result = {"paused": args.url}
+            else:
+                result = add_source(args.url, args.patch)
         except (ValueError, OSError) as error:
             print(json.dumps({"error": str(error)}))
             return 1
-        print(json.dumps({"patch": manifest.id, "version": manifest.version}))
-        return 0
+        print(json.dumps(result))
+        return int(bool(result.get("errors")))
     result = {}
     failed = False
+    if args.action == "check" and not args.patch:
+        for url, error in refresh_catalogs()["errors"].items():
+            print(f"Could not refresh {url}. {error}", file=sys.stderr)
+            failed = True
     for patch in (args.patch,) if args.patch else catalog():
         try:
             result[patch] = run_patch(patch, args.action, args.game, args.user_data, getattr(args, "key", None),

@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 
 from patch_manager import BULLET_EXPERIMENTS, BULLET_PROFILES, NOCLIP
 from patch_manager_config import APP_ID, Settings, config_path
-from patch_sources import catalog
+from patch_sources import catalog, subscriptions
 
 
 MANAGER = Path(__file__).with_name("patch_manager.py").resolve()
@@ -189,7 +189,8 @@ class PatchManagerWindow(QWidget):
         heading = QHBoxLayout()
         heading.addWidget(label("Patch Manager", "title"), 1)
         self.refresh_button = QPushButton("Refresh")
-        self.refresh_button.clicked.connect(self.refresh)
+        self.refresh_button.setToolTip("Discover new patches and refresh local status")
+        self.refresh_button.clicked.connect(lambda: self.run("refresh"))
         heading.addWidget(self.refresh_button)
         self.check_button = QPushButton("Check updates")
         self.check_button.clicked.connect(lambda: self.run("check"))
@@ -257,7 +258,7 @@ class PatchManagerWindow(QWidget):
             field.setToolTip(field.text())
             field.blockSignals(False)
         self.render()
-        QTimer.singleShot(0, self.refresh)
+        QTimer.singleShot(0, lambda: self.run("refresh"))
 
     def build_patch_rows(self):
         patches_layout = self.patches_layout
@@ -303,23 +304,43 @@ class PatchManagerWindow(QWidget):
             patches_layout.addWidget(row)
 
     def edit_sources(self):
-        choices = {"Add a patch": None}
+        choices = {"Add a patch or catalog": None, "Manage catalogs…": "catalogs"}
         choices.update({f"{entry['name']} ({patch})": patch for patch, entry in self.patches.items()})
-        choice, accepted = QInputDialog.getItem(self, "Patch sources", "Choose a patch", list(choices), editable=False)
+        choice, accepted = QInputDialog.getItem(self, "Patch sources", "Choose a source", list(choices), editable=False)
         if not accepted:
             return
         patch = choices[choice]
+        if choice == "Manage catalogs…":
+            options = {("Resume" if item.get("paused") else "Pause") + "  ·  " + url: url
+                       for url, item in subscriptions().items()}
+            choice, accepted = QInputDialog.getItem(
+                self, "Manage catalogs", "Pause or resume discovery. Existing patches stay listed.",
+                list(options), editable=False
+            )
+            if accepted:
+                self.source_command("pause-catalog" if choice.startswith("Pause") else "add-source", options[choice])
+            return
         current = (self.patches[patch]["source"] or "") if patch else ""
+        prompt = "Manifest URL" if patch else "Manifest or catalog URL"
         source, accepted = QInputDialog.getText(
-            self, "Patch source", "Manifest URL from a publisher you trust", text=current
+            self, "Patch source", prompt + " from a publisher you trust", text=current
         )
         if accepted and source.strip():
-            args = ["add-source", source.strip()]
-            if patch:
-                args.extend(["--patch", patch])
-            self.command = ("add-source", patch)
-            self.render()
-            self.process.start(sys.executable, [str(MANAGER), *args])
+            self.source_command("add-source", source.strip(), patch)
+
+    def source_command(self, action, source, patch=None):
+        args = [action, source]
+        if patch:
+            args.extend(["--patch", patch])
+        self.command = (action, patch)
+        self.render()
+        self.process.start(sys.executable, [str(MANAGER), *args])
+
+    def reload_catalog(self):
+        patches = catalog()
+        if self.patches != patches:
+            self.patches = patches
+            self.build_patch_rows()
 
     @staticmethod
     def panel(title):
@@ -482,7 +503,10 @@ class PatchManagerWindow(QWidget):
                 verb = {"enable": "Enabling", "disable": "Disabling", "update": "Updating", "rollback": "Rolling back"}
                 self.show_message(f"{verb[action]} {self.patches[patch]['name']}…")
         elif action == "check":
-            self.show_message("Checking for patch updates…")
+            self.show_message("Checking for new patches and updates…")
+        elif action == "refresh":
+            self.path_timer.stop()
+            self.show_message("Refreshing patch catalogs…")
         self.command = (action, patch)
         self.render()
         self.process.start(sys.executable, args)
@@ -501,23 +525,40 @@ class PatchManagerWindow(QWidget):
             self.handle_process_error(stderr.strip() or "The patch manager returned an invalid response.")
             return
 
-        if action == "add-source":
+        if action in ("add-source", "refresh", "pause-catalog"):
             if result.get("error"):
                 self.show_message(result["error"], error=True)
                 self.complete()
                 return
-            self.patches = catalog()
-            self.build_patch_rows()
+            self.reload_catalog()
+            failures = result.get("errors", {})
+            count = len(result.get("added", []))
+            if failures:
+                self.show_message(f"{count} new. Keeping saved patches. {next(iter(failures.values()))}", error=True)
+            elif action == "pause-catalog":
+                self.show_message("Catalog paused. Existing patches stay available.")
+            elif "patch" in result:
+                self.show_message("Patch source saved.")
+            elif action == "add-source":
+                self.show_message(f"Catalog subscribed. {count} new patches.")
+            else:
+                self.show_message(f"{len(self.patches)} patches listed. {count} new.")
             self.complete()
-            self.show_message("Patch source saved.")
-            self.run("check")
+            if not self.close_when_done and action != "pause-catalog":
+                if "patch" in result and (self.current_settings().game or self.current_settings().user_data):
+                    self.run("check")
+                else:
+                    self.refresh()
             return
         if action in ("status", "check"):
+            self.reload_catalog()
             self.results = result
             if action == "check":
                 count = sum(row.get("update_available", False) for row in result.values())
                 failed = sum("error" in row for row in result.values())
-                if failed:
+                if stderr.strip():
+                    self.show_message(f"{count} updates available. {stderr.strip()}", error=True)
+                elif failed:
                     self.show_message(f"{count} updates available. Could not check {failed} patches.", error=True)
                 else:
                     self.show_message(f"{count} patch updates available." if count else "No updates found.")

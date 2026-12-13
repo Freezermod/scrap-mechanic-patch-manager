@@ -109,10 +109,15 @@ def build(patch, version, output):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--catalog", action="store_true", help="Rebuild catalog.json from published manifests")
     parser.add_argument("--patch", choices=RELEASES)
     parser.add_argument("--version")
     parser.add_argument("--output", type=Path, default=PROJECT / "Patch-Manager/dist/releases")
     args = parser.parse_args()
+    if args.catalog:
+        links = [f"updates/{path.name}" for path in sorted((PROJECT / "updates").glob("*.json"))]
+        save_json(PROJECT / "catalog.json", {"schema": 1, "patches": links})
+        return
     args.output.mkdir(parents=True, exist_ok=True)
     patches = [args.patch] if args.patch else [patch for patch in BUNDLED if patch not in LOCAL_VERSIONS]
     for patch in patches:

@@ -1,6 +1,6 @@
 # Scrap Mechanic Patch Manager
 
-The desktop app can check, enable, and disable Slim Connect Tool, Scrap Mechanics MCP, Noclip, and Networking Fix independently. Patch source and assets are in the repository's `patches/` directory.
+The desktop app lists published patches and lets you download, update, enable and disable them independently. Patch source and assets are in the repository's `patches/` directory.
 
 ## Desktop app
 
@@ -18,6 +18,31 @@ The AppImage uses the desktop's XDG FileChooser portal for both folder pickers. 
 
 To build it, install a managed Python 3.12 with `uv python install 3.12`, build the Slim Connect Tool and Noclip runtime DLLs, then run `python build_appimage.py --appimagetool /path/to/appimagetool-x86_64.AppImage`. The download is available from the [appimagetool project](https://github.com/AppImage/appimagetool/releases). The default output is in `dist/`.
 
+## Patch catalogs
+
+Starting with **Patch Manager 1.3.0**, the [official catalog](https://raw.githubusercontent.com/Freezermod/scrap-mechanic-patch-manager/main/catalog.json) is included automatically. Replace the older AppImage once. Existing settings, individually added sources and selected versions stay in place.
+
+- **Refresh** checks subscribed catalogs for new patches and reads local installation status. This also happens on launch. The bundled list and previously discovered entries remain available offline.
+- **Check updates** also checks for newer versions of known patches. You choose when to download, update and enable a patch. Catalog discovery only reads JSON.
+- **Patch sources → Add a patch or catalog** accepts an individual manifest or a whole catalog. Only subscribe to publishers you trust. You can still select a specific patch to override its manifest URL.
+- **Patch sources → Manage catalogs** pauses or resumes discovery for one list. Pausing a list or removing an entry from it keeps known patches available for updates and removal.
+
+A catalog contains manifest links. Relative links resolve from the catalog location. Absolute HTTPS links and private `github://` URLs also work. Each list can contain up to 256 links. Give each patch a stable, unique ID and keep its install paths unchanged.
+
+```json
+{
+  "schema": 1,
+  "patches": [
+    "updates/gravity-tool.json",
+    "updates/larger-block-selection.json"
+  ]
+}
+```
+
+Subscriptions and discovered metadata are stored in `patch-catalogs.json` beside the config file. Individual choices in `patch-sources.json` take priority. If a new link fails, Refresh retries it later.
+
+For the AppImage CLI, use `--cli refresh` for discovery, `--cli add-source URL` to subscribe or resume, and `--cli pause-catalog URL` to pause. A full `--cli check` also runs discovery. The `status` command stays local.
+
 ## Patch updates
 
 Use **Versions…** on a patch to see the releases listed by its configured source. The picker marks the latest and current versions. Choose a row and click **Use version** to upgrade or downgrade directly. Close the game first. An enabled patch stays enabled and a disabled patch stays disabled. The selection persists until you change it or use **Update**. **Check updates** only checks for new releases.
@@ -33,7 +58,7 @@ The equivalent commands in the AppImage are shown below. Substitute your actual 
 
 Use **Check updates**, then **Update** on the patch you want. A failed application attempts to reapply the previous package. **Roll back** switches to the preceding cached or bundled version for the selected game installation or profile. The manager uses the bundled version as its fallback when upgrading an older installation it did not track. If an update is interrupted, run **Update** again to recover before retrying.
 
-Open **Patch sources** to change a patch's manifest URL or add a patch. Sources are stored in `patch-sources.json` alongside the manager config. The default links point to the manifests in this repository. Packages are cached by version and SHA-256. A release version identifies immutable package bytes.
+Packages are cached by version and SHA-256. A release version identifies immutable package bytes.
 
 ## Networking Fix
 
@@ -51,7 +76,7 @@ https://raw.githubusercontent.com/Freezermod/scrap-mechanic-patch-manager/main/u
 
 ## Gravity Tool
 
-[Gravity Tool](../patches/gravity-tool/README.md) is a separate Creative mod available through **Patch sources**. It shares a Lua runtime with Noclip and MCP. Update Noclip to 1.1.0 or newer if you use either patch. You can enable the tool with flight disabled.
+[Gravity Tool](../patches/gravity-tool/README.md) is a separate Creative mod in the official catalog. It shares a Lua runtime with Noclip and MCP. Update Noclip to 1.1.0 or newer if you use either patch. You can enable the tool with flight disabled.
 
 ## Noclip
 
