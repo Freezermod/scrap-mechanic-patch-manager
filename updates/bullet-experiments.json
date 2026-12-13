@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "id": "bullet-experiments",
+  "name": "Bullet Experiments",
+  "description": "Optional Bullet solver profiles for game build 0.7.3.776. Requires SM-DLL-Injector 1.8.",
+  "version": "0.2.0",
+  "entry_point": "bullet_experiments.py",
+  "paths": [
+    "game"
+  ],
+  "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/bullet-experiments-v0.2.0/bullet-experiments-0.2.0.zip",
+  "sha256": "5648c9250d56a298f1dc674c58389e7598ddea34a1960d2a1342223071bf6b66"
+}
