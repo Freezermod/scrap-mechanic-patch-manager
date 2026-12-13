@@ -17,6 +17,12 @@ palette = [
 ]
 verts, faces = [], []
 center = .265
+# All channels pivot in the attachment's local frame. Each vertex is
+# rigidly weighted to one channel, including the sliding luminous details.
+weights = []
+channel = "jnt_fertilizer"
+jaws = (pi/6, 5*pi/6, 3*pi/2)
+
 
 def stack(pos, axis, section, layers, colors, spin=0):
     """Sweep a chamfered cross section through a sequence of scaled stations."""
@@ -28,6 +34,7 @@ def stack(pos, axis, section, layers, colors, spin=0):
         for x, y in section:
             a, b = x * rx, y * ry
             a, b = a*cos(spin)-b*sin(spin), b*cos(spin)+a*sin(spin)
+            weights.append(channel)
             verts.append(tuple(c + a*i + b*j + d*k for c,i,j,k in zip((cx,cy,cz),u,v,w)))
     def face(indices, c):
         faces.append((tuple(indices), c))
@@ -97,7 +104,8 @@ box((0,center+.272,.065),(.17,.053,.209),1)
 for i in range(3):
     box((0,center+.301,.002+i*.058),(.101,.016,.027),8 if i<2 else 9)
 # Three articulated jaws. The two outboard forks frame the aiming point.
-for angle in (pi/6,5*pi/6,3*pi/2):
+for index, angle in enumerate(jaws):
+    channel = "gt_collar"
     c,s=cos(angle),sin(angle)
     def local(r,z,t=0):
         return (r*c-t*s,center+r*s+t*c,z)
@@ -110,6 +118,7 @@ for angle in (pi/6,5*pi/6,3*pi/2):
     side=((c,s,0),(0,0,-1),(-s,c,0))
     rail(.225,.519,.406,.781,.186,.148,1)
     rail(.257,.516,.44,.75,.155,.109,5)
+    channel = f"gt_jaw{index}"
     rail(.406,.774,.46,1.149,.133,.104,2)
     rail(.453,.786,.504,1.132,.156,.07,4)
     rail(.367,.858,.4,1.107,.087,.032,8)
@@ -125,3 +134,21 @@ for angle in (pi/6,5*pi/6,3*pi/2):
             drum(local(radius,z,sign*.118),r*.41,.019,1,.004,6,side)
     for i in range(3):
         rail(.472+.006*i,.916+.041*i,.475+.006*i,.93+.041*i,.132,.044,1)
+
+    # An illuminated inlay rises through the dark hinge cap and spine.
+    channel = f"gt_lamp{index}"
+    for sign in (-1,1):
+        drum(local(.46,1.135,sign*.118),.033,.016,9,.004,10,side)
+    rail(.491,.865,.519,1.084,.072,.016,9)
+    rail(.432,1.191,.327,1.335,.087,.018,8)
+
+# Reveal a second set of ticks and a bright bezel as the field energizes.
+channel = "gt_gauge"
+for i in range(12):
+    angle=pi*(i+.5)/6
+    box((.14*cos(angle),center+.14*sin(angle),-.187),(.037,.017,.012),
+        9,spin=angle)
+drum((0,center,-.178),.111,.007,8,.002,24)
+channel = "gt_coil"
+for z in (.358,.435,.512):
+    drum((0,center,z),.197,.030,8,.004,20)

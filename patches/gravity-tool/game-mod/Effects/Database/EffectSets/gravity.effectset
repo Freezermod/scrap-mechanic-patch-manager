@@ -11,5 +11,46 @@
                 "parameters": ["minColor", "maxColor"]
             }
         ]
+    },
+    "GravityTool - Field": {
+        "parameterList": {
+            "rpm": 0.34,
+            "load": 0.48
+        },
+        "effectList": [
+            {
+                "type": "audio",
+                "name": "event:/tools/builderguide/loop"
+            },
+            {
+                "type": "audio",
+                "name": "event:/vehicle/elengines/elengine03",
+                "parameters": ["rpm", "load"]
+            }
+        ]
+    },
+    "GravityTool - Engage": {
+        "effectList": [
+            {
+                "type": "audio",
+                "name": "event:/vehicle/triggers/trigger_sensor_on"
+            }
+        ]
+    },
+    "GravityTool - Release": {
+        "effectList": [
+            {
+                "type": "audio",
+                "name": "event:/tools/builderguide/deactivate"
+            }
+        ]
+    },
+    "GravityTool - Miss": {
+        "effectList": [
+            {
+                "type": "audio",
+                "name": "event:/music/robotheads/retrofmblip"
+            }
+        ]
     }
 }

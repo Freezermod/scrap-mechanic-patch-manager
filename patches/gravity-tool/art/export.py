@@ -4,7 +4,8 @@ from xml.etree import ElementTree as ET
 from json import dumps
 from PIL import Image, ImageDraw
 import numpy as np
-from model import root, obj, gui, faces, verts, palette
+from model import root, obj, gui, faces, verts, palette, weights as channels
+from motion import pose
 
 def node(parent, tag, text=None, **props):
     el=ET.SubElement(parent,tag,**{k:str(v) for k,v in props.items()})
@@ -63,7 +64,7 @@ node(ts,'input',semantic='TEXCOORD',source='#texcoord',offset=2,set=0)
 node(ts,'p',' '.join(map(str,indices)))
 print(len(verts),'vertices',len(indices)//9,'triangles')
 # Joint names and neutral transform implement the built-in tool animation interface.
-joints=['jnt_right_weapon','jnt_fertilizer']
+joints=['jnt_right_weapon','jnt_fertilizer', *pose(0)]
 identity=[int(i%5==0) for i in range(16)]
 matrix=' '.join(map(str,identity))
 skin=node(node(node(doc,'library_controllers'),'controller',id='rig'),'skin',source='#clamp')
@@ -78,18 +79,43 @@ weights=node(skin,'vertex_weights',count=len(verts))
 node(weights,'input',semantic='JOINT',source='#bones',offset=0)
 node(weights,'input',semantic='WEIGHT',source='#weights',offset=1)
 node(weights,'vcount',('1 '*len(verts)).strip())
-node(weights,'v',('1 0 '*len(verts)).strip())
+assert len(channels) == len(verts)
+node(weights,'v',' '.join(f'{joints.index(j)} 0' for j in channels))
 scene=node(node(doc,'library_visual_scenes'),'visual_scene',id='GravityTool',name='GravityTool')
 parent=scene
-for j in joints:
+for j in joints[:2]:
     parent=node(parent,'node',id=j,name=j,sid=j,type='JOINT')
     node(parent,'matrix',matrix,sid='matrix')
+for j in joints[2:]:
+    bone=node(parent,'node',id=j,name=j,sid=j,type='JOINT')
+    node(bone,'matrix',matrix,sid='matrix')
 inst=node(node(scene,'node',id='frame',name='frame'),'instance_controller',url='#rig')
 node(inst,'skeleton','#'+joints[0])
 node(node(node(inst,'bind_material'),'technique_common'),'instance_material',symbol='field',target='#field')
 node(node(doc,'scene'),'instance_visual_scene',url='#GravityTool')
 ET.indent(doc)
 ET.ElementTree(doc).write(obj/'GravityTool.dae',encoding='utf-8',xml_declaration=True)
+
+# The tool samples the clip directly by opening fraction in both views.
+clip=ET.Element('COLLADA',doc.attrib)
+clip.append(meta)
+animations=node(clip,'library_animations')
+skel=node(node(clip,'library_visual_scenes'),'visual_scene',id='Claws',name='Claws')
+frames=[pose(i/30) for i in range(31)]
+for j in joints[2:]:
+    bone=node(skel,'node',id=j,name=j,sid=j,type='JOINT')
+    node(bone,'matrix',matrix,sid='matrix')
+    anim=node(animations,'animation',id=j+'-anim',name=j)
+    source(anim,j+'-time',floats(np.linspace(0,1,31)),['TIME'])
+    source(anim,j+'-pose',floats([frame[j] for frame in frames]),['TRANSFORM'],16)
+    source(anim,j+'-blend',['LINEAR']*31,['INTERPOLATION'],strings=True)
+    sampler=node(anim,'sampler',id=j+'-sampler')
+    for semantic,src in [('INPUT','time'),('OUTPUT','pose'),('INTERPOLATION','blend')]:
+        node(sampler,'input',semantic=semantic,source='#'+j+'-'+src)
+    node(anim,'channel',source='#'+j+'-sampler',target=j+'/matrix')
+node(node(clip,'scene'),'instance_visual_scene',url='#Claws')
+ET.indent(clip)
+ET.ElementTree(clip).write(obj/'Claws.dae',encoding='utf-8',xml_declaration=True)
 
 # Vertical symmetry avoids a dependence on the importer's UV convention.
 for channel in ['dif','asg','nor']:
@@ -109,5 +135,7 @@ lod={'mesh':prefix+'GravityTool.dae',
      'maxViewDistance':1000.0}
 for suffix in ['_preview','']:
     if not suffix:
+        lod['animationList']=[{'name':'gravity_claws_'+view, 'file':prefix+'Claws.dae'}
+                              for view in ('fp','tp')]
         lod['includes']=['POSITION','UV0','NORMAL','TANGENTS','BLEND_INDICES','BLEND_WEIGHTS']
     (obj/('GravityTool'+suffix+'.rend')).write_text(dumps({'lodList':[lod]},indent=2)+'\n')

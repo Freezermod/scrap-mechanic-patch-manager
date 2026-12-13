@@ -8,4 +8,6 @@ Run `bash art/build.sh` from the patch directory with Python, NumPy, Pillow, Ble
 
 The beam uses a separate double-sided quad in `Effects/Beam.dae`. The build runs `beam.py` to regenerate the glow texture for the game's Hologram shader. During a grab, the tool reuses 16 camera-facing segments along the curve.
 
-The tool uses one rigid skin on the stock fertilizer animation attachment. The DAE contains 5,136 position records, 9,732 triangles and a single material. The game supplies first-person and third-person animations at runtime. No game models, textures or animation tracks are distributed with these files.
+The mesh contains 6,288 position records, 11,924 triangles and one material. Each vertex follows one joint. The stock fertilizer attachment carries the tool and the game supplies the character animations at runtime.
+
+`motion.py` defines nine animated joints for the collar, three jaws, three light strips, rear gauge and coil rings. Run `python art/export.py` to regenerate the mesh, textures, renderable descriptors and `Claws.dae`. The clip runs from closed at 0 seconds to fully open at 1 second. Both views sample it at the opening fraction calculated by `GravityTool.lua`, so a release can reverse the motion mid-stroke.

@@ -14,6 +14,16 @@
         }
       ],
       "maxViewDistance": 1000.0,
+      "animationList": [
+        {
+          "name": "gravity_claws_fp",
+          "file": "$CONTENT_DATA/Objects/GravityTool/Claws.dae"
+        },
+        {
+          "name": "gravity_claws_tp",
+          "file": "$CONTENT_DATA/Objects/GravityTool/Claws.dae"
+        }
+      ],
       "includes": [
         "POSITION",
         "UV0",

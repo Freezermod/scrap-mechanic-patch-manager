@@ -334,3 +334,76 @@ applied=0
 t:server_onFixedUpdate(0.025)
 assert(t.count==2 and applied==1)
 print("Chassis load assistance and separate active, frozen and detached sections passed")
+
+-- Exercise client feedback with the camera and sound engine stubbed out.
+updateFpAnimations, updateTpAnimations = noop, noop
+t.hold, t.equipped, t.aperture, t.phase = nil, true, 0, 0
+t.network.sendToServer = noop
+t.tool.isLocal = function() return true end
+t.tool.isInFirstPersonView = t.tool.isLocal
+sm.camera.getPosition = sm.localPlayer.getRaycastStart
+sm.camera.getDirection = sm.localPlayer.getDirection
+sm.localPlayer.getPlayer = function() return owner end
+sm.gui.displayAlertText = noop
+sm.physics.raycast = function() return false end
+local fpPose, tpPose, cues, live = nil, nil, {}, {}
+t.tool.updateFpAnimation = function(_,name,time)
+    assert(name=="gravity_claws_fp")
+    fpPose=time
+end
+t.tool.updateAnimation = function(_,name,time)
+    assert(name=="gravity_claws_tp")
+    tpPose=time
+end
+sm.effect = {
+    playEffect=function(name) cues[#cues+1]=name end,
+    createEffect=function(name)
+        return {
+            setPosition=noop,
+            setParameter=function(e,key,value) assert(key=="rpm"); e.rpm=value end,
+            start=function(e) assert(not live[name]); live[name]=e end,
+            stop=function(e) assert(name=="GravityTool - Miss"); e.stopped=true end,
+            stopImmediate=function(e) assert(name=="GravityTool - Field"); e.stopped=true end,
+            destroy=function(e) assert(e.stopped and live[name]==e); live[name]=nil end
+        }
+    end
+}
+t:client_onEquippedUpdate(1,0)
+t:client_onUpdate(0.1)
+assert(live["GravityTool - Miss"] and fpPose>0 and fpPose<0.4 and tpPose==fpPose)
+for i=1,20 do t:client_onUpdate(0.02) end
+assert(not next(live) and fpPose==0 and tpPose==0)
+t.hold={}
+t:cl_notice({stop=true})
+assert(t.missSound and not t.hold)
+t.hold={}
+t:cl_beam({body=frame})
+assert(not t.missSound and t.hold.confirmed and cues[1]=="GravityTool - Engage")
+local draw=t.cl_drawBeam
+t.cl_drawBeam=noop
+t:client_onUpdate(0.2)
+local open,rpm=fpPose,t.fieldSound.rpm
+t:client_onUpdate(0.08)
+assert(open>0.75 and fpPose>0.75 and open~=fpPose and tpPose==fpPose and t.fieldSound.rpm~=rpm)
+t:cl_beam({})
+t:cl_notice({stop=true})
+assert(not next(live) and #cues==2 and cues[2]=="GravityTool - Release")
+t:cl_beam({playerTarget=target})
+t:client_onUnequip()
+assert(not next(live) and #cues==3)
+t:cl_beam({body=frame})
+assert(not next(live))
+t.equipped=true
+t:client_onEquippedUpdate(1,0)
+t:client_onDestroy()
+assert(not next(live))
+-- A remote grab should drive only the third-person track and stop on target loss.
+t.cl_drawBeam=draw
+t.equipped=true
+t.tool.isLocal=function() return false end
+t.tool.getTpBonePos=sm.camera.getPosition
+t.tool.updateFpAnimation=function() error("Remote tool changed local claw pose") end
+t:cl_beam({body={gone=true}})
+t:client_onUpdate(0.2)
+assert(not next(live) and not t.beam and tpPose==0)
+print("Claw motion and sound on miss, rejection, grab, drop, unequip, destruction and lost target passed")

@@ -18,8 +18,71 @@ local fp, tp = rig("fp"), rig("tp")
 sm.tool.preloadRenderables(fp)
 sm.tool.preloadRenderables(tp)
 
+-- Use the hand attachment for spatial audio. The first-person mesh is
+-- rendered with its own projection, so keep local cues near the listener.
+local function soundPosition(tool)
+    if tool:isLocal() and tool:isInFirstPersonView() then
+        return sm.camera.getPosition() + sm.camera.getDirection()*0.6
+    end
+    return tool:getTpBonePos("jnt_fertilizer")
+end
+
+local function endMiss(self)
+    if self.missSound then
+        self.missSound:stop()
+        self.missSound:destroy()
+    end
+    self.missSound, self.missTime = nil, nil
+end
+
+local function miss(self)
+    if not self.equipped or self.beam or self.missTime then return end
+    self.missTime = 0
+    self.missSound = sm.effect.createEffect("GravityTool - Miss")
+    self.missSound:setPosition(soundPosition(self.tool))
+    self.missSound:start()
+end
+
+local function updateClaws(self, dt)
+    local target = 0
+    if self.beam then
+        self.phase = (self.phase + dt * 2*math.pi*6.4) % (2*math.pi)
+        local wave = math.sin(self.phase)
+        target = 0.82 + 0.032*wave
+        self.fieldSound:setPosition(soundPosition(self.tool))
+        self.fieldSound:setParameter("rpm", 0.34 + 0.018*wave)
+    elseif self.missTime then
+        self.missTime = self.missTime + dt
+        if self.missTime < 0.13 then
+            target = 0.36
+        else
+            endMiss(self)
+        end
+    elseif self.hold then
+        -- A slight preload while waiting for a remote host to confirm.
+        target = 0.16
+    end
+    -- The clip is a pose dial. Ease the stroke independently of frame
+    -- rate, with a small overtravel on capture and a softer return.
+    local state = self.beam and "hold" or self.missTime and "miss" or self.hold and "pending" or "idle"
+    if state ~= self.strokeState then
+        self.strokeState, self.stroke, self.from = state, 0, self.aperture
+    end
+    local duration = self.beam and 0.14 or 0.18
+    self.stroke = math.min(1, self.stroke + dt/duration)
+    local u = self.stroke
+    local blend = u*u*(3-2*u)
+    local kick = self.beam and 0.12*math.sin(math.pi*u^3) or 0
+    self.aperture = math.min(0.999, self.from + (target-self.from)*blend + kick)
+    if self.tool:isLocal() then
+        self.tool:updateFpAnimation("gravity_claws_fp", self.aperture, 1, false)
+    end
+    self.tool:updateAnimation("gravity_claws_tp", self.aperture, 1)
+end
+
 function GravityTool.client_onEquip(self)
     self.equipped = true
+    self.phase, self.aperture, self.strokeState = 0, 0, nil
     self.tool:setTpRenderables(tp)
     if self.tool:isLocal() then self.tool:setFpRenderables(fp) end
     for _, name in ipairs({"idle","idleRelaxed","runFwd","runBwd","sprint","jump","jumpUp","jumpDown",
@@ -43,10 +106,12 @@ function GravityTool.client_onUpdate(self, dt)
     updateTpAnimations(self.tp, self.equipped, dt)
     updateFpAnimations(self.fp, self.equipped, dt)
     if self.beam then self:cl_drawBeam(dt) end
+    if self.equipped then updateClaws(self, dt) end
 end
 
 function GravityTool.client_onUnequip(self)
     self.equipped = false
+    endMiss(self)
     if self.tp then setTpAnimation(self.tp, "unequip", 0.15) end
     if self.fp then setFpAnimation(self.fp, "unequip", 0.15) end
     if self.hold then self:cl_release(false) end
@@ -54,11 +119,20 @@ function GravityTool.client_onUnequip(self)
 end
 
 function GravityTool.client_onDestroy(self)
+    self.equipped = false
+    endMiss(self)
     if self.hold and sm.localPlayer.gravityInput then sm.localPlayer.gravityInput(false, false) end
     self:cl_stopBeam()
 end
 
 function GravityTool.cl_stopBeam(self)
+    if self.fieldSound then
+        -- The motor has a long coast-down. Use the short release cue instead.
+        self.fieldSound:stopImmediate()
+        self.fieldSound:destroy()
+        self.fieldSound = nil
+        if self.equipped then sm.effect.playEffect("GravityTool - Release", soundPosition(self.tool)) end
+    end
     self.beam = nil
     if self.lines then
         for _, e in ipairs(self.lines) do e:destroy() end
@@ -68,7 +142,15 @@ end
 
 function GravityTool.cl_beam(self, data)
     self:cl_stopBeam()
-    if data.body or data.playerTarget then self.beam = data end
+    if not self.equipped or not (data.body or data.playerTarget) then return end
+    endMiss(self)
+    self.beam, self.phase = data, 0
+    if self.hold then self.hold.confirmed = true end
+    local pos = soundPosition(self.tool)
+    sm.effect.playEffect("GravityTool - Engage", pos)
+    self.fieldSound = sm.effect.createEffect("GravityTool - Field")
+    self.fieldSound:setPosition(pos)
+    self.fieldSound:start()
 end
 
 -- Project a textured ribbon across the view like the Connect Tool's
@@ -300,7 +382,10 @@ function GravityTool.cl_release(self, freeze)
 end
 
 function GravityTool.cl_notice(self, msg)
-    if msg.stop then clearHold(self) end
+    if msg.stop then
+        if self.hold and not self.hold.confirmed then miss(self) end
+        clearHold(self)
+    end
     if msg.text then sm.gui.displayAlertText(msg.text, 1.5) end
 end
 
@@ -316,6 +401,7 @@ function GravityTool.client_onEquippedUpdate(self, primary, secondary)
             self.hold = {player = true, rotation = sm.quat.identity(), nextUpdate = 0}
             self.network:sendToServer("sv_action", rayMessage("player"))
         else
+            miss(self)
             sm.gui.displayAlertText("Aim at a movable body or another player", 1)
         end
     end

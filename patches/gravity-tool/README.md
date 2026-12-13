@@ -4,6 +4,8 @@ Grab a movable part of a creation or carry another player in Scrap Mechanic Crea
 
 The tool holds the point you clicked. Tracking speeds up gradually beyond 12 metres, and a short spring response gives the object weight. A curved beam follows the grabbed point as it catches up with your aim. The beam uses the game's Hologram shader.
 
+When a grab connects, the front collar twists, the three claws open and the coils and rear gauge brighten. A gentle vibration follows the pulse of the field hum. If you miss, the claws open partway and you hear a short bleep. The tool layers sounds from Scrap Mechanic at runtime.
+
 ![Original three-jaw Gravity Tool with a cyan field lens](art/preview.png)
 
 ## Installation
@@ -41,4 +43,4 @@ R has no Gravity Tool action. The stock E Use prompt may still appear over a swi
 - Each tool can hold up to 16 frozen bodies. A freeze brakes motion and corrects drift. It is a temporary physical hold. Fast grabs can overshoot briefly, and collisions or powered joints may still displace the frozen body. Re-grab with the same tool to release it. A mass change can break a hold. Freezes end when the tool is destroyed or the world closes.
 - The installer never edits a save. Remove the tool from your hotbar and deselect the world mod before uninstalling it.
 
-The [model and textures](art/README.md) are original. Run [the callback tests](tests/gravity.lua) from the repository root with `lua patches/gravity-tool/tests/gravity.lua` to check camera-relative rotation, player grabs, long reach, chassis assistance and joint handling with simulated characters and bodies.
+The [model, textures and claw motion](art/README.md) are original. Run [the callback tests](tests/gravity.lua) from the repository root with `lua patches/gravity-tool/tests/gravity.lua` to check rotation, player grabs, long reach, chassis assistance, joint handling, animation and sound cleanup.
