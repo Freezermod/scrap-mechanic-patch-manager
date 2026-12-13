@@ -1,6 +1,6 @@
 # Scrap Mechanic Patch Manager
 
-The Linux x86-64 AppImage bundles Patch Manager, its local MCP server, and four optional patch installers for Scrap Mechanic. Download the manager from [GitHub Releases](https://github.com/Freezermod/scrap-mechanic-patch-manager/releases). The manager and patch sources live in this repository, with one directory per patch.
+The Linux x86-64 AppImage bundles Patch Manager, its local MCP server and optional patch installers for Scrap Mechanic. Download the manager from [GitHub Releases](https://github.com/Freezermod/scrap-mechanic-patch-manager/releases). The manager and patch sources live in this repository, with one directory per patch.
 
 - [Patch Manager setup and updates](Patch-Manager/README.md)
 - [Noclip controls](Patch-Manager/README.md#noclip)
@@ -13,6 +13,7 @@ The Linux x86-64 AppImage bundles Patch Manager, its local MCP server, and four 
 - [Experimental Renderer Performance and visibility tests](patches/renderer-performance/README.md)
 - [Scrap Mechanics MCP setup](patches/scrap-mechanics-mcp/README.md)
 - [Slim Connect Tool](patches/slim-connect-tool/README.md)
+- [Water Performance preview](patches/water-performance/README.md)
 
 ## Publishing a patch
 

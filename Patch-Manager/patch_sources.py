@@ -29,6 +29,13 @@ BUNDLED = {
     "networking-fix": ("Networking Fix", "Reduce packet stalls when joining a multiplayer host. Uses Scrap-Mods Networking Fix 1.0.3.",
                        ("game",), "networking_fix.py"),
 }
+DOWNLOADABLE = {
+    "water-performance": (
+        "Water Performance (preview)",
+        "Speeds up a native water-related spatial lookup in game build 0.7.3.776. Requires SM-DLL-Injector 1.8.",
+        ("game",), "water_performance.py",
+    ),
+}
 LOCAL_VERSIONS = {}
 if (PROJECT / "patches/bullet-experiments/runtime/BulletExperiments.dll").is_file():
     BUNDLED["bullet-experiments"] = (
@@ -37,6 +44,9 @@ if (PROJECT / "patches/bullet-experiments/runtime/BulletExperiments.dll").is_fil
         ("game",), "bullet_experiments.py",
     )
     LOCAL_VERSIONS["bullet-experiments"] = "0.2.0"
+if (PROJECT / "patches/water-performance/runtime/WaterFirstQuery.dll").is_file():
+    BUNDLED["water-performance"] = DOWNLOADABLE["water-performance"]
+    LOCAL_VERSIONS["water-performance"] = "0.1.0"
 BUNDLED_VERSION = "1.0.0"
 MAX_PACKAGE = 64 * 1024 * 1024
 PATCH_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
@@ -237,10 +247,11 @@ def source_file():
 
 
 def catalog():
+    local_only = LOCAL_VERSIONS.keys() - DOWNLOADABLE.keys()
     patches = {
         key: dict(name=v[0], description=v[1], paths=v[2],
-                  source=None if key in LOCAL_VERSIONS else f"github://{REPOSITORY}/main/updates/{key}.json")
-        for key, v in BUNDLED.items()
+                  source=None if key in local_only else f"github://{REPOSITORY}/main/updates/{key}.json")
+        for key, v in (BUNDLED | DOWNLOADABLE).items()
     }
     for key, overrides in local_json(source_file(), {}).items():
         patches[identifier(key)] = {**patches.get(key, {}), **overrides}

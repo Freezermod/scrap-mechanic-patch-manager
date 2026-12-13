@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import zipfile
 
-from patch_sources import BUNDLED, BUNDLED_VERSION, LOCAL_VERSIONS, PROJECT, REPOSITORY, release_list, save_json, version_key
+from patch_sources import BUNDLED, BUNDLED_VERSION, DOWNLOADABLE, LOCAL_VERSIONS, PROJECT, REPOSITORY, release_list, save_json, version_key
 
 # These can be installed through Patch sources without changing the stable AppImage.
 OPTIONAL = {
@@ -36,9 +36,10 @@ OPTIONAL = {
         ("game",), "multiplayer_sync.py",
     ),
 }
-RELEASES = {**BUNDLED, **OPTIONAL}
+RELEASES = {**BUNDLED, **DOWNLOADABLE, **OPTIONAL}
 
 PAYLOADS = {
+    "water-performance": ("water_performance.py", "runtime/WaterFirstQuery.dll"),
     "larger-block-selection": ("larger_block_selection.py", "runtime/LargerBlockSelection.dll"),
     "gravity-tool": ("gravity_tool.py", "game-mod"),
     "renderer-performance": ("renderer_performance.py", "runtime/RendererPerformance.dll"),
