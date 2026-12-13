@@ -6,3 +6,4 @@ __pycache__/
 /patches/multiplayer-sync/runtime/MultiplayerSync.dll
 /patches/physics-performance/runtime/PhysicsPerformance.dll
 /patches/renderer-performance/runtime/RendererPerformance.dll
+/patches/larger-block-selection/runtime/LargerBlockSelection.dll

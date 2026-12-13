@@ -10,6 +10,11 @@ from patch_sources import BUNDLED, BUNDLED_VERSION, PROJECT, REPOSITORY, release
 
 # These can be installed through Patch sources without changing the stable AppImage.
 OPTIONAL = {
+    "larger-block-selection": (
+        "Larger Block Selection",
+        "Place or delete up to 80 × 80 blocks per drag. Requires SM-DLL-Injector 1.8 and game 0.7.3.776.",
+        ("game",), "larger_block_selection.py",
+    ),
     "gravity-tool": (
         "Gravity Tool",
         "Move, rotate, snap and freeze individual sections of a creation. Enable Gravity Tool in the Creative world mod list.",
@@ -34,6 +39,7 @@ OPTIONAL = {
 RELEASES = {**BUNDLED, **OPTIONAL}
 
 PAYLOADS = {
+    "larger-block-selection": ("larger_block_selection.py", "runtime/LargerBlockSelection.dll"),
     "gravity-tool": ("gravity_tool.py", "game-mod"),
     "renderer-performance": ("renderer_performance.py", "runtime/RendererPerformance.dll"),
     "physics-performance": ("physics_performance.py", "runtime/PhysicsPerformance.dll"),
