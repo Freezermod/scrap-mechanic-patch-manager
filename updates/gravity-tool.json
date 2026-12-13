@@ -3,15 +3,21 @@
   "id": "gravity-tool",
   "name": "Gravity Tool",
   "description": "Move, rotate, snap and freeze individual sections of a creation. Enable Gravity Tool in the Creative world mod list.",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "entry_point": "gravity_tool.py",
   "paths": [
     "game",
     "user_data"
   ],
-  "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/gravity-tool-v0.5.0/gravity-tool-0.5.0.zip",
-  "sha256": "698744220976b57ed24d68a910ff7ab2f522c56568d4a1d1771791158501b268",
+  "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/gravity-tool-v0.6.0/gravity-tool-0.6.0.zip",
+  "sha256": "69fcdab6e67ddd90968b940358f6867b65201d5cab888c45d6e73f386552f060",
   "history": [
+    {
+      "version": "0.5.0",
+      "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/gravity-tool-v0.5.0/gravity-tool-0.5.0.zip",
+      "sha256": "698744220976b57ed24d68a910ff7ab2f522c56568d4a1d1771791158501b268",
+      "entry_point": "gravity_tool.py"
+    },
     {
       "version": "0.4.0",
       "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/gravity-tool-v0.4.0/gravity-tool-0.4.0.zip",
