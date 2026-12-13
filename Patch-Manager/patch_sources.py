@@ -29,6 +29,14 @@ BUNDLED = {
     "networking-fix": ("Networking Fix", "Reduce packet stalls when joining a multiplayer host. Uses Scrap-Mods Networking Fix 1.0.3.",
                        ("game",), "networking_fix.py"),
 }
+LOCAL_VERSIONS = {}
+if (PROJECT / "patches/bullet-experiments/runtime/BulletExperiments.dll").is_file():
+    BUNDLED["bullet-experiments"] = (
+        "Bullet Experiments",
+        "Optional Bullet solver profiles for game build 0.7.3.776. Requires SM-DLL-Injector 1.8.",
+        ("game",), "bullet_experiments.py",
+    )
+    LOCAL_VERSIONS["bullet-experiments"] = "0.2.0"
 BUNDLED_VERSION = "1.0.0"
 MAX_PACKAGE = 64 * 1024 * 1024
 PATCH_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
@@ -216,6 +224,8 @@ def release_list(document, source):
 
 def published_versions(patch, entry):
     source = entry["source"]
+    if not source:
+        raise ValueError("This locally bundled patch has no update source.")
     releases = release_list(json.loads(fetch(source, 128 * 1024)), source)
     if releases[0].id != patch or releases[0].paths != tuple(entry["paths"]):
         raise ValueError("The source changed the patch ID or required install paths.")
@@ -229,7 +239,7 @@ def source_file():
 def catalog():
     patches = {
         key: dict(name=v[0], description=v[1], paths=v[2],
-                  source=f"github://{REPOSITORY}/main/updates/{key}.json")
+                  source=None if key in LOCAL_VERSIONS else f"github://{REPOSITORY}/main/updates/{key}.json")
         for key, v in BUNDLED.items()
     }
     for key, overrides in local_json(source_file(), {}).items():

@@ -1,0 +1,371 @@
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <stdint.h>
+#include <string.h>
+#include <wchar.h>
+
+typedef unsigned char Byte;
+typedef float (*SolveGroup)(void *, void **, int, void **, int, void **, int,
+                            const void *, void *, void *);
+typedef float (*SolvePass)(void *, int, void **, int, void **, int, void **, int,
+                           const void *, void *);
+
+enum {
+    SOLVER_VTABLE = 0xf2a7c8,
+    SOLVE_SLOT = SOLVER_VTABLE + 0x10,
+    PASS_SLOT = SOLVER_VTABLE + 0x58,
+    SOLVE_RVA = 0xcf1a50,
+    PASS_RVA = 0xcf26f0,
+    ITERATIONS_RVA = 0xcf20d0,
+    BODY_LOOKUP_RVA = 0xceeec0,
+    EMPTY_CALLBACK_RVA = 0x24a0c0,
+    INFO_SIZE = 0x68,
+    INFO_DT = 0x0c,
+    INFO_ITERATIONS = 0x14,
+    INFO_MODE = 0x48,
+    INFO_RESIDUAL_THRESHOLD = 0x5c,
+    CAPACITY = 1 << 20
+};
+
+typedef enum {
+    BASELINE, CAP200, CAP190, CALLBACKS, CONTACT160, WARMSTART, COMBINED, ALL_EXPERIMENTS
+} Profile;
+
+typedef struct {
+    int64_t started, duration;
+    uint32_t bodies, manifolds, joints;
+    uint32_t original, budget, passes, mode;
+    float residual;
+} Record;
+
+typedef struct {
+    uint32_t version, record_size, capacity, cap;
+    volatile LONG count;
+    uint32_t reserved;
+    int64_t frequency;
+    Record records[CAPACITY];
+    volatile LONG64 contact_passes_skipped;
+    volatile LONG64 callback_passes_skipped;
+    volatile LONG64 warm_groups;
+} Trace;
+
+typedef struct {
+    Record *record;
+    Profile profile;
+    unsigned contact_passes_skipped, callback_passes_skipped;
+    BOOL callbacks_ready;
+} PassState;
+
+static SolveGroup original_solve;
+static SolvePass original_pass;
+static Profile selected;
+static const Byte *empty_callback;
+static Trace *trace;
+static _Thread_local PassState *active;
+
+static uint32_t word(const void *base, size_t offset)
+{
+    uint32_t value;
+    memcpy(&value, (const Byte *)base + offset, sizeof value);
+    return value;
+}
+
+static void put_word(void *base, size_t offset, uint32_t value)
+{
+    memcpy((Byte *)base + offset, &value, sizeof value);
+}
+
+static Byte *pointer(const void *base, size_t offset)
+{
+    Byte *value;
+    memcpy(&value, (const Byte *)base + offset, sizeof value);
+    return value;
+}
+
+static uint32_t fingerprint(const Byte *data, size_t size)
+{
+    uint32_t hash = 2166136261u;
+    for (size_t i = 0; i < size; ++i) hash = (hash ^ data[i]) * 16777619u;
+    return hash;
+}
+
+static int64_t counter(void)
+{
+    LARGE_INTEGER stamp;
+    QueryPerformanceCounter(&stamp);
+    return stamp.QuadPart;
+}
+
+static BOOL mapped_body(void *solver, const Byte *body)
+{
+    if (!body || !(word(body, 0x118) & 2)) return FALSE;
+    const uint32_t flags = word(body, 0xe8);
+    if (flags & 2) return FALSE;
+    const uint32_t count = word(solver, 0x0c);
+    if (flags & 1) return word(solver, 0x12c) < count;
+    const uint32_t index = word(body, 0xf0);
+    const Byte *storage = pointer(solver, 0x18);
+    return storage && index < count && pointer(storage + (size_t)index * 0x100, 0xf0) == body;
+}
+
+static BOOL callbacks_are_empty(void *solver, void **joints, int count)
+{
+    if (count <= 0 || !joints) return FALSE;
+    for (int i = 0; i < count; ++i) {
+        const Byte *joint = joints[i];
+        if (!joint || pointer(pointer(joint, 0), 0x28) != empty_callback) return FALSE;
+        if (!mapped_body(solver, pointer(joint, 0x28)) ||
+            !mapped_body(solver, pointer(joint, 0x30))) return FALSE;
+    }
+    return TRUE;
+}
+
+static BOOL uses_callbacks(Profile profile)
+{
+    return profile == CALLBACKS || profile == COMBINED || profile == ALL_EXPERIMENTS;
+}
+
+static BOOL uses_contact_schedule(Profile profile)
+{
+    return profile == CONTACT160 || profile == COMBINED || profile == ALL_EXPERIMENTS;
+}
+
+static BOOL uses_warm_start(Profile profile)
+{
+    return profile == WARMSTART || profile == ALL_EXPERIMENTS;
+}
+
+static uint32_t pass_budget(Profile profile, uint32_t original)
+{
+    if (profile == CAP190 || profile == ALL_EXPERIMENTS) return 190;
+    if (profile == CAP200) return 200;
+    return original;
+}
+
+static BOOL skip_contacts(Profile profile, int iteration)
+{
+    // Keep full contact solving for the first and last 20 passes of the planned budget.
+    const int middle = iteration - 20;
+    if (middle < 0) return FALSE;
+    if (profile == ALL_EXPERIMENTS) return middle < 150 && middle % 5 == 4;
+    return middle < 170 && ((middle + 1) * 50 / 170 != middle * 50 / 170);
+}
+
+static float pass(void *solver, int iteration, void **bodies, int nb,
+                        void **manifolds, int nm, void **joints, int nj,
+                        const void *info, void *debug)
+{
+    PassState *state = active;
+    const BOOL verified_contact_schedule = state && uses_contact_schedule(state->profile) &&
+        nm > 0 && skip_contacts(state->profile, iteration);
+    static const size_t contact_counts[] = {0x2c, 0x6c, 0x8c};
+    uint32_t saved[ARRAYSIZE(contact_counts)];
+    if (verified_contact_schedule) {
+        for (size_t i = 0; i < ARRAYSIZE(contact_counts); ++i) {
+            saved[i] = word(solver, contact_counts[i]);
+            put_word(solver, contact_counts[i], 0);
+        }
+        ++state->contact_passes_skipped;
+    }
+    int legacy_count = nj;
+    if (state && state->callbacks_ready && iteration > 0 && nj > 0) {
+        legacy_count = 0;
+        ++state->callback_passes_skipped;
+    }
+    float residual = original_pass(solver, iteration, bodies, nb, manifolds, nm,
+                                    joints, legacy_count, info, debug);
+    if (verified_contact_schedule) {
+        for (size_t i = 0; i < ARRAYSIZE(contact_counts); ++i) {
+            put_word(solver, contact_counts[i], saved[i]);
+        }
+        // A joint-only pass cannot establish that the omitted contacts have converged.
+        if (residual == 0.0f) residual = 1.0f;
+    }
+    if (state && iteration == 0 && uses_callbacks(state->profile)) {
+        // Let the original path initialize any body mappings before dropping its empty calls.
+        state->callbacks_ready = callbacks_are_empty(solver, joints, nj);
+    }
+    if (state && state->record) {
+        ++state->record->passes;
+        state->record->residual = residual;
+    }
+    return residual;
+}
+
+static float experiment(void *solver, void **bodies, int nb, void **manifolds, int nm,
+                        void **joints, int nj, const void *info, void *debug, void *dispatcher)
+{
+    const uint32_t original = word(info, INFO_ITERATIONS);
+    const uint32_t mode = word(info, INFO_MODE);
+    const Profile profile = original == 210 && mode == 256 && word(info, INFO_DT) == 0x3ccccccd &&
+        word(info, INFO_RESIDUAL_THRESHOLD) == 0 ? selected : BASELINE;
+    const uint32_t budget = pass_budget(profile, original);
+    const BOOL warm_start = uses_warm_start(profile);
+    _Alignas(16) Byte settings[INFO_SIZE];
+    if (budget != original || warm_start) {
+        memcpy(settings, info, sizeof settings);
+        put_word(settings, INFO_ITERATIONS, budget);
+        if (warm_start) put_word(settings, INFO_MODE, mode | 4);
+        info = settings;
+    }
+
+    PassState *previous = active;
+    Record *record = NULL;
+    if (trace) {
+        const LONG index = InterlockedIncrement(&trace->count) - 1;
+        if ((unsigned)index < CAPACITY) {
+            record = &trace->records[index];
+            *record = (Record){.bodies = nb, .manifolds = nm, .joints = nj,
+                               .original = original, .budget = budget, .mode = mode};
+            record->started = counter();
+        }
+    }
+    PassState state = {.record = record, .profile = profile};
+    active = &state;
+    const float result = original_solve(solver, bodies, nb, manifolds, nm, joints, nj,
+                                        info, debug, dispatcher);
+    active = previous;
+    if (record) record->duration = counter() - record->started;
+    if (trace) {
+        if (state.contact_passes_skipped) {
+            InterlockedAdd64(&trace->contact_passes_skipped, state.contact_passes_skipped);
+        }
+        if (state.callback_passes_skipped) {
+            InterlockedAdd64(&trace->callback_passes_skipped, state.callback_passes_skipped);
+        }
+        if (warm_start) InterlockedIncrement64(&trace->warm_groups);
+    }
+    return result;
+}
+
+static BOOL trace_requested(void)
+{
+    wchar_t value[4];
+    return GetEnvironmentVariableW(L"SM_BULLET_TRACE", value, ARRAYSIZE(value)) == 1 &&
+           value[0] == L'1';
+}
+
+static Trace *open_trace(void)
+{
+    HANDLE file = CreateFileW(L"bullet-experiments.bin", GENERIC_READ | GENERIC_WRITE,
+        FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) return NULL;
+    HANDLE mapping = CreateFileMappingW(file, NULL, PAGE_READWRITE, 0, sizeof(Trace), NULL);
+    CloseHandle(file);
+    if (!mapping) return NULL;
+    Trace *data = MapViewOfFile(mapping, FILE_MAP_WRITE, 0, 0, sizeof(Trace));
+    CloseHandle(mapping);
+    if (!data) return NULL;
+    LARGE_INTEGER frequency;
+    QueryPerformanceFrequency(&frequency);
+    data->version = 1;
+    data->record_size = sizeof(Record);
+    data->capacity = CAPACITY;
+    data->cap = pass_budget(selected, 0);
+    data->reserved = selected;
+    data->frequency = frequency.QuadPart;
+    return data;
+}
+
+static BOOL replace(void **slot, void *expected, void *replacement)
+{
+    DWORD protection, unused;
+    if (*slot != expected || !VirtualProtect(slot, sizeof *slot, PAGE_READWRITE, &protection))
+        return FALSE;
+    const void *previous = InterlockedCompareExchangePointer(slot, replacement, expected);
+    VirtualProtect(slot, sizeof *slot, protection, &unused);
+    return previous == expected;
+}
+
+static Profile parse_profile(const wchar_t *text)
+{
+    if (wcscmp(text, L"callbacks") == 0) return CALLBACKS;
+    if (wcscmp(text, L"contact160") == 0) return CONTACT160;
+    if (wcscmp(text, L"warmstart") == 0) return WARMSTART;
+    if (wcscmp(text, L"combined") == 0) return COMBINED;
+    if (wcscmp(text, L"all") == 0) return ALL_EXPERIMENTS;
+    if (wcscmp(text, L"190") == 0) return CAP190;
+    if (wcscmp(text, L"200") == 0) return CAP200;
+    return BASELINE;
+}
+
+static Profile configured_profile(void)
+{
+    wchar_t value[32];
+    DWORD size = GetEnvironmentVariableW(L"SM_BULLET_PROFILE", value, ARRAYSIZE(value));
+    if (size) return size < ARRAYSIZE(value) ? parse_profile(value) : BASELINE;
+    size = GetEnvironmentVariableW(L"SM_BULLET_ITERATIONS", value, ARRAYSIZE(value));
+    if (size) return size < ARRAYSIZE(value) ? parse_profile(value) : BASELINE;
+
+    wchar_t path[MAX_PATH];
+    const DWORD path_length = GetModuleFileNameW(NULL, path, ARRAYSIZE(path));
+    if (!path_length || path_length >= ARRAYSIZE(path)) return BASELINE;
+    wchar_t *name = wcsrchr(path, L'\\');
+    const wchar_t mode_file[] = L"BulletExperiments.mode";
+    if (!name || (size_t)(name + 1 - path) + ARRAYSIZE(mode_file) > ARRAYSIZE(path)) return BASELINE;
+    memcpy(name + 1, mode_file, sizeof mode_file);
+    HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,
+                              NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) return BASELINE;
+    char bytes[32];
+    DWORD length = 0;
+    BOOL read = ReadFile(file, bytes, sizeof bytes, &length, NULL);
+    CloseHandle(file);
+    if (!read || length == sizeof bytes) return BASELINE;
+    while (length && (bytes[length - 1] == '\n' || bytes[length - 1] == '\r')) --length;
+    for (DWORD i = 0; i < length; ++i) {
+        if (!bytes[i]) return BASELINE;
+        value[i] = (unsigned char)bytes[i];
+    }
+    value[length] = L'\0';
+    return parse_profile(value);
+}
+
+static void install(HINSTANCE module)
+{
+    selected = configured_profile();
+    const BOOL profile = trace_requested();
+    if (selected == BASELINE && !profile) return;
+
+    Byte *game = (Byte *)GetModuleHandleW(NULL);
+    const IMAGE_DOS_HEADER *dos = (const IMAGE_DOS_HEADER *)game;
+    const IMAGE_NT_HEADERS64 *pe = (const IMAGE_NT_HEADERS64 *)(game + dos->e_lfanew);
+    if (pe->FileHeader.TimeDateStamp != 0x675841f5 || pe->OptionalHeader.SizeOfImage < 0x13e9000) return;
+    const uint32_t pass_hash = fingerprint(game + PASS_RVA, 0x77c);
+    // Physics Performance 0.9.0 replaces seven residual updates in this function.
+    if ((pass_hash != 0xf6f4e941 && pass_hash != 0xe035f4b2) ||
+        fingerprint(game + SOLVE_RVA, 0x102) != 0x2040cbf4 ||
+        fingerprint(game + ITERATIONS_RVA, 0x12c) != 0x8e170e09 ||
+        fingerprint(game + BODY_LOOKUP_RVA, 0x91a) != 0x6bace70b ||
+        fingerprint(game + EMPTY_CALLBACK_RVA, 3) != 0x9b77e60d) return;
+    empty_callback = game + EMPTY_CALLBACK_RVA;
+
+    void **solve_slot = (void **)(game + SOLVE_SLOT);
+    void **pass_slot = (void **)(game + PASS_SLOT);
+    original_solve = (SolveGroup)(game + SOLVE_RVA);
+    original_pass = (SolvePass)(game + PASS_RVA);
+    if (*solve_slot != (void *)original_solve || *pass_slot != (void *)original_pass) return;
+    HMODULE pinned;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+                            (LPCWSTR)module, &pinned)) return;
+
+    if (profile) {
+        trace = open_trace();
+        if (!trace) return;
+    }
+    const BOOL needs_pass = profile || uses_callbacks(selected) || uses_contact_schedule(selected);
+    if (needs_pass && !replace(pass_slot, (void *)original_pass, (void *)pass)) return;
+    if (!replace(solve_slot, (void *)original_solve, (void *)experiment) && needs_pass) {
+        replace(pass_slot, (void *)pass, (void *)original_pass);
+    }
+}
+
+BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID reserved)
+{
+    (void)reserved;
+    if (reason == DLL_PROCESS_ATTACH) {
+        DisableThreadLibraryCalls(module);
+        install(module);
+    }
+    return TRUE;
+}

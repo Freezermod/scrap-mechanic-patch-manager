@@ -10,7 +10,7 @@ import zipfile
 
 from patch_manager_config import config_path
 from patch_sources import (
-    BUNDLED, BUNDLED_VERSION, add_source, bundled_path, cache_package, catalog, install_record,
+    BUNDLED, BUNDLED_VERSION, LOCAL_VERSIONS, add_source, bundled_path, cache_package, catalog, install_record,
     installed_package, local_json, package_path, published_versions, read_manifest, save_json, version_key,
 )
 
@@ -18,6 +18,15 @@ from patch_sources import (
 SLIM = "slim-connect-tool"
 MCP = "scrap-mechanics-mcp"
 NOCLIP = "noclip"
+BULLET_EXPERIMENTS = "bullet-experiments"
+BULLET_PROFILES = {
+    "combined": "160 contact passes + callback skipping",
+    "all": "All experiments",
+    "callbacks": "Skip redundant joint callbacks",
+    "contact160": "160 contact passes (aggressive)",
+    "190": "190 solver passes",
+    "baseline": "Baseline",
+}
 
 
 def selected_entry(patch, metadata):
@@ -70,12 +79,16 @@ def apply_patch(patch, metadata, action, game, user_data, key=None):
         if name in paths:
             flag = "--" + name.replace("_", "-")
             arguments.extend([flag, str(path)])
+    if (patch, action) == (BULLET_EXPERIMENTS, "profile"):
+        return invoke(script, [*arguments, action, key])
     return invoke(script, [*arguments, action])
 
 
 def version_of(patch, metadata):
     if metadata:
         return metadata["version"]
+    if patch in LOCAL_VERSIONS:
+        return LOCAL_VERSIONS[patch]
     if patch in (NOCLIP, SLIM):
         package, _ = bundled_path(patch)
         filename = "NoclipLuaProxy.dll" if patch == NOCLIP else "SlimConnectToolRuntime.dll"
@@ -85,6 +98,8 @@ def version_of(patch, metadata):
 
 
 def installed_version(patch, metadata, status, game, user_data):
+    if patch == BULLET_EXPERIMENTS and not metadata and status.get("enabled"):
+        return status.get("runtime_version")
     if metadata or not status.get("enabled") or patch not in (NOCLIP, SLIM, MCP):
         return version_of(patch, metadata)
     package, _ = bundled_path(patch)
@@ -142,6 +157,11 @@ def change_package(patch, entry, action, record, state, game, user_data, version
             if digest is not None and candidate.sha256 != digest:
                 raise ValueError("The selected release changed. Refresh Versions and try again.")
         else:
+            if not entry["source"]:
+                if patch == BULLET_EXPERIMENTS and current is None and previous_status.get("enabled"):
+                    status = apply_patch(patch, None, "enable", game, user_data)
+                    return {**status, "version": version_of(patch, None), "can_rollback": False}
+                raise ValueError("This locally bundled patch has no update source.")
             candidate = read_manifest(entry["source"])
             if candidate.id != patch or candidate.paths != tuple(entry["paths"]):
                 raise ValueError("The source changed the patch ID or required install paths.")
@@ -211,7 +231,11 @@ def run_patch(patch, action, game, user_data, key=None, version=None, digest=Non
         status = apply_patch(patch, current, "status" if action == "check" else action, game, user_data, key)
         installed = installed_version(patch, current, status, game, user_data)
         status.update(version=installed, can_rollback=state.get("has_previous", False))
-        if action == "check":
+        if patch == BULLET_EXPERIMENTS and current is None and status.get("enabled"):
+            bundled = LOCAL_VERSIONS.get(patch)
+            if bundled and (installed is None or version_key(installed) < version_key(bundled)):
+                status.update(available_version=bundled, update_available=True)
+        if action == "check" and entry["source"]:
             manifest = read_manifest(entry["source"])
             if manifest.id != patch or manifest.paths != tuple(entry["paths"]):
                 raise ValueError("The source changed the patch ID or required install paths.")
@@ -258,6 +282,9 @@ def main():
     bind = commands.add_parser("bind")
     bind.add_argument("patch", choices=(NOCLIP,))
     bind.add_argument("key", type=str.upper)
+    profile = commands.add_parser("profile")
+    profile.add_argument("patch", choices=(BULLET_EXPERIMENTS,))
+    profile.add_argument("key", choices=tuple(BULLET_PROFILES))
     add = commands.add_parser("add-source")
     add.add_argument("url")
     add.add_argument("--patch")

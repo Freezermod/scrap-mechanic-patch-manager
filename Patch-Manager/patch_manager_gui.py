@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from patch_manager import NOCLIP
+from patch_manager import BULLET_EXPERIMENTS, BULLET_PROFILES, NOCLIP
 from patch_manager_config import APP_ID, Settings, config_path
 from patch_sources import catalog
 
@@ -264,6 +264,7 @@ class PatchManagerWindow(QWidget):
         while patches_layout.count() > 1:
             patches_layout.takeAt(1).widget().deleteLater()
         self.rows = {}
+        self.bullet_profile = None
         for index, (patch, entry) in enumerate(self.patches.items()):
             if index:
                 divider = QFrame()
@@ -271,6 +272,7 @@ class PatchManagerWindow(QWidget):
                 divider.setFixedHeight(1)
                 patches_layout.addWidget(divider)
             row = PatchRow(entry["name"], entry["description"])
+            row.versions_button.setVisible(bool(entry["source"]))
             row.button.clicked.connect(lambda checked=False, patch=patch: self.toggle(patch))
             row.update_button.clicked.connect(lambda checked=False, patch=patch: self.run("update", patch))
             row.rollback_button.clicked.connect(lambda checked=False, patch=patch: self.run("rollback", patch))
@@ -287,6 +289,17 @@ class PatchManagerWindow(QWidget):
                 key_row.addWidget(self.noclip_key)
                 key_row.addStretch()
                 row.copy_layout.addLayout(key_row)
+            elif patch == BULLET_EXPERIMENTS:
+                profile_row = QHBoxLayout()
+                profile_row.addWidget(label("Profile on next game launch", "secondary"))
+                self.bullet_profile = QComboBox()
+                self.bullet_profile.setAccessibleName("Bullet profile on next game launch")
+                for key, title in BULLET_PROFILES.items():
+                    self.bullet_profile.addItem(title, key)
+                self.bullet_profile.currentIndexChanged.connect(self.change_bullet_profile)
+                profile_row.addWidget(self.bullet_profile)
+                profile_row.addStretch()
+                row.copy_layout.addLayout(profile_row)
             patches_layout.addWidget(row)
 
     def edit_sources(self):
@@ -296,7 +309,7 @@ class PatchManagerWindow(QWidget):
         if not accepted:
             return
         patch = choices[choice]
-        current = self.patches[patch]["source"] if patch else ""
+        current = (self.patches[patch]["source"] or "") if patch else ""
         source, accepted = QInputDialog.getText(
             self, "Patch source", "Manifest URL from a publisher you trust", text=current
         )
@@ -389,9 +402,18 @@ class PatchManagerWindow(QWidget):
         self.noclip_key.setCurrentText(noclip.get("binding", DEFAULT_KEY))
         self.noclip_key.setEnabled(not busy and "binding" in noclip)
         self.noclip_key.blockSignals(False)
+        if self.bullet_profile is not None:
+            bullet = self.results.get(BULLET_EXPERIMENTS, {})
+            self.bullet_profile.blockSignals(True)
+            self.bullet_profile.setCurrentIndex(self.bullet_profile.findData(bullet.get("profile", "baseline")))
+            self.bullet_profile.setEnabled(not busy and bullet.get("enabled", False))
+            self.bullet_profile.blockSignals(False)
 
     def change_noclip_key(self, key):
         self.run("bind", NOCLIP, key=key)
+
+    def change_bullet_profile(self, index):
+        self.run("profile", BULLET_EXPERIMENTS, key=self.bullet_profile.itemData(index))
 
     def refresh(self):
         if self.command is not None:
@@ -453,6 +475,9 @@ class PatchManagerWindow(QWidget):
             elif action == "bind":
                 args.append(key)
                 self.show_message("Saving Noclip key…")
+            elif action == "profile":
+                args.append(key)
+                self.show_message("Saving the Bullet profile…")
             else:
                 verb = {"enable": "Enabling", "disable": "Disabling", "update": "Updating", "rollback": "Rolling back"}
                 self.show_message(f"{verb[action]} {self.patches[patch]['name']}…")
@@ -509,6 +534,8 @@ class PatchManagerWindow(QWidget):
             self.results[patch] = result[patch]
             if action == "bind":
                 self.show_message(f"Noclip toggle key set to {result[patch]['binding']}.")
+            elif action == "profile":
+                self.show_message("Bullet profile saved. Restart Scrap Mechanic to apply it.")
             elif action in ("update", "rollback", "select"):
                 self.show_message(f"{self.patches[patch]['name']} is now on {result[patch]['version']}.")
             else:

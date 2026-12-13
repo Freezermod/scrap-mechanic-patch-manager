@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import zipfile
 
-from patch_sources import BUNDLED, BUNDLED_VERSION, PROJECT, REPOSITORY, release_list, save_json, version_key
+from patch_sources import BUNDLED, BUNDLED_VERSION, LOCAL_VERSIONS, PROJECT, REPOSITORY, release_list, save_json, version_key
 
 # These can be installed through Patch sources without changing the stable AppImage.
 OPTIONAL = {
@@ -43,6 +43,7 @@ PAYLOADS = {
     "gravity-tool": ("gravity_tool.py", "game-mod"),
     "renderer-performance": ("renderer_performance.py", "runtime/RendererPerformance.dll"),
     "physics-performance": ("physics_performance.py", "runtime/PhysicsPerformance.dll"),
+    "bullet-experiments": ("bullet_experiments.py", "runtime/BulletExperiments.dll"),
     "slim-connect-tool": ("slim_connect_tool.py", "overlay_patch.py", "opacity_shaders.py",
                           "runtime/SlimConnectToolRuntime.dll", "runtime/IMGUI-LICENSE.txt"),
     "scrap-mechanics-mcp": ("scrap_mechanics_mcp.py", "game-mod"),
@@ -108,13 +109,15 @@ def build(patch, version, output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--patch", choices=RELEASES)
-    parser.add_argument("--version", default=BUNDLED_VERSION)
+    parser.add_argument("--version")
     parser.add_argument("--output", type=Path, default=PROJECT / "Patch-Manager/dist/releases")
     args = parser.parse_args()
-    version_key(args.version)
     args.output.mkdir(parents=True, exist_ok=True)
-    for patch in [args.patch] if args.patch else BUNDLED:
-        build(patch, args.version, args.output)
+    patches = [args.patch] if args.patch else [patch for patch in BUNDLED if patch not in LOCAL_VERSIONS]
+    for patch in patches:
+        version = args.version or LOCAL_VERSIONS.get(patch, BUNDLED_VERSION)
+        version_key(version)
+        build(patch, version, args.output)
 
 
 if __name__ == "__main__":
