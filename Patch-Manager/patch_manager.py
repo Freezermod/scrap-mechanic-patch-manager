@@ -8,7 +8,7 @@ import subprocess
 import sys
 import zipfile
 
-from patch_manager_config import config_path
+from patch_manager_config import Settings, config_path
 from patch_sources import (
     BUNDLED, BUNDLED_VERSION, LOCAL_VERSIONS, add_source, bundled_path, cache_package, catalog, install_record,
     installed_package, local_json, package_path, pause_catalog, published_versions, read_manifest,
@@ -18,6 +18,7 @@ from patch_sources import (
 
 SLIM = "slim-connect-tool"
 MCP = "scrap-mechanics-mcp"
+WORLD_MCP = "world-builder-mcp"
 NOCLIP = "noclip"
 BULLET_EXPERIMENTS = "bullet-experiments"
 BULLET_PROFILES = {
@@ -259,12 +260,39 @@ def launch_mcp(arguments):
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--user-data", type=Path)
     args, _ = parser.parse_known_args(arguments)
+    if args.user_data is None and arguments == ["serve"]:
+        saved = Settings.read(config_path()).user_data
+        if not saved:
+            parser.error("Set user data in Patch Manager or pass --user-data.")
+        args.user_data = Path(saved)
+        arguments = ["--user-data", saved, "serve"]
     installed = installed_package(MCP, None, args.user_data.expanduser().resolve()) if args.user_data else None
     script = selected_entry(MCP, installed)
     os.execv(sys.executable, [sys.executable, str(script), *arguments])
 
 
+def launch_world_mcp(arguments):
+    parser = argparse.ArgumentParser(description="Serve Tile Editor and World Builder tools")
+    parser.add_argument("--game", type=Path)
+    parser.add_argument("--user-data", type=Path)
+    parser.add_argument("action", choices=("serve",), default="serve", nargs="?")
+    args = parser.parse_args(arguments)
+    settings = Settings.read(config_path())
+    if not (args.game or settings.game) or not (args.user_data or settings.user_data):
+        parser.error("Set game and user data in Patch Manager or pass --game and --user-data.")
+    game = Path(args.game or settings.game).expanduser().resolve()
+    user = Path(args.user_data or settings.user_data).expanduser().resolve()
+    script = selected_entry(WORLD_MCP, installed_package(WORLD_MCP, game, user))
+    os.execv(sys.executable, [sys.executable, str(script), "--game", str(game), "--user-data", str(user), "serve"])
+
+
 def main():
+    if sys.argv[1:] == ["manager-version"]:
+        from manager_update import VERSION
+        print(VERSION)
+        return 0
+    if sys.argv[1:2] == ["world-mcp"]:
+        launch_world_mcp(sys.argv[2:])
     if sys.argv[1:2] == ["mcp"]:
         launch_mcp(sys.argv[2:])
     parser = argparse.ArgumentParser(description=__doc__)

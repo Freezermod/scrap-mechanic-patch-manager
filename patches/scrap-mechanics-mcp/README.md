@@ -4,7 +4,9 @@ Scrap Mechanics MCP edits creations in the live game through a numbered bridge p
 
 ## Start the MCP server
 
-Use the absolute path to your Scrap Mechanic `User_<Steam ID>` directory.
+In Patch Manager 1.4.0 or later, save the user data path and choose **Copy setup → Codex** or **Copy setup → Claude Code** on the **Scrap Mechanics MCP** row. Run the command in a terminal, then restart your client. The command uses the saved profile at startup.
+
+For manual setup, use the absolute path to your Scrap Mechanic `User_<Steam ID>` directory.
 
 ```sh
 uv run --project /path/to/Scrap-Mechanics-MCP /path/to/Scrap-Mechanics-MCP/scrap_mechanics_mcp.py --user-data "/path/to/User_<Steam ID>" serve

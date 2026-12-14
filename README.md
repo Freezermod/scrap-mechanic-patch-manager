@@ -1,6 +1,10 @@
 # Scrap Mechanic Patch Manager
 
-The Linux x86-64 AppImage bundles Patch Manager, its local MCP server and optional patch installers for Scrap Mechanic. Download the manager from [GitHub Releases](https://github.com/Freezermod/scrap-mechanic-patch-manager/releases). The manager and patch sources live in this repository, with one directory per patch.
+The Linux x86-64 AppImage bundles Patch Manager, two local MCP servers and optional patch installers for Scrap Mechanic. Download the manager from [GitHub Releases](https://github.com/Freezermod/scrap-mechanic-patch-manager/releases). The manager and patch sources live in this repository, with one directory per patch.
+
+Starting with 1.4.0, the AppImage checks for stable manager releases at launch. Choose **Update and restart** to install a verified update at the same path and keep a backup. Older versions need a [one-time manual upgrade](Patch-Manager/README.md#updating-the-appimage).
+
+Use **Copy setup → Codex** or **Copy setup → Claude Code** in Patch Manager 1.4.0 or later to connect the in-game creation bridge, the World Builder tools, or both. Run each copied command in a terminal, then restart the client.
 
 Patch Manager 1.3.0 and later automatically discover patches from the [official catalog](catalog.json). Use **Refresh** to discover additions or **Check updates** to also check versions. See [patch catalogs](Patch-Manager/README.md#patch-catalogs) to follow another publisher.
 
@@ -14,6 +18,7 @@ Patch Manager 1.3.0 and later automatically discover patches from the [official 
 - [Experimental Physics Performance and benchmark](patches/physics-performance/README.md)
 - [Experimental Renderer Performance and visibility tests](patches/renderer-performance/README.md)
 - [Scrap Mechanics MCP setup](patches/scrap-mechanics-mcp/README.md)
+- [World Builder MCP and Tile Editor tools](patches/world-builder-mcp/README.md)
 - [Slim Connect Tool](patches/slim-connect-tool/README.md)
 - [Water Performance preview](patches/water-performance/README.md)
 

@@ -23,6 +23,9 @@ PROJECT = Path(__file__).resolve().parent.parent
 REPOSITORY = "Freezermod/scrap-mechanic-patch-manager"
 OFFICIAL = f"https://raw.githubusercontent.com/{REPOSITORY}/main/catalog.json"
 BUNDLED = {
+    "world-builder-mcp": ("World Builder MCP (preview)",
+                          "Create tiles and worlds from game assets. Start the AppImage with --world-mcp.",
+                          ("game", "user_data"), "world_builder_mcp.py"),
     "slim-connect-tool": ("Slim Connect Tool", "Thinner wires, gate symbols, and signal tracing.", ("game",),
                           "slim_connect_tool.py"),
     "scrap-mechanics-mcp": ("Scrap Mechanics MCP", "Edit the creation attached to a numbered in-game bridge.",
@@ -39,7 +42,7 @@ DOWNLOADABLE = {
         ("game",), "water_performance.py",
     ),
 }
-LOCAL_VERSIONS = {}
+LOCAL_VERSIONS = {"world-builder-mcp": "0.1.0"}
 if (PROJECT / "patches/bullet-experiments/runtime/BulletExperiments.dll").is_file():
     BUNDLED["bullet-experiments"] = (
         "Bullet Experiments",

@@ -9,12 +9,12 @@ import tempfile
 
 from build_patch_releases import package_files
 from patch_sources import BUNDLED
+from manager_update import FILENAME
 
 
 HERE = Path(__file__).resolve().parent
-FILENAME = "Scrap-Mechanic-Patch-Manager-x86_64.AppImage"
 DESKTOP_ID = "scrap-mechanic-patch-manager"
-PACKAGES = ("PySide6-Essentials==6.8.3", "Pillow==12.2.0", "filelock>=3,<4", "mcp==2.3.0")
+PACKAGES = ("PySide6-Essentials==6.8.3", "Pillow==12.2.0", "filelock>=3,<4", "mcp==2.3.0", "lz4==4.4.5")
 APP_RUN = """#!/bin/sh
 set -eu
 root=${APPDIR:-$(dirname "$(readlink -f "$0")")}
@@ -24,6 +24,7 @@ export PYTHONNOUSERSITE=1
 unset PYTHONHOME PYTHONPATH
 case "${1:-}" in
     --cli) shift; exec "$python" "$projects/Patch-Manager/patch_manager.py" "$@" ;;
+    --world-mcp) shift; exec "$python" "$projects/Patch-Manager/patch_manager.py" world-mcp "$@" ;;
     --mcp) shift; exec "$python" "$projects/Patch-Manager/patch_manager.py" mcp "$@" ;;
 esac
 export QT_QPA_PLATFORMTHEME=xdgdesktopportal
@@ -39,12 +40,13 @@ def managed_python():
 def copy_payloads(projects):
     manager = projects / "Patch-Manager"
     manager.mkdir(parents=True)
-    for name in ("patch_manager.py", "patch_manager_gui.py", "patch_manager_config.py", "patch_sources.py"):
+    for name in ("patch_manager.py", "patch_manager_gui.py", "patch_manager_config.py", "patch_sources.py", "manager_update.py"):
         shutil.copy2(HERE / name, manager / name)
     # Include all published manifests for discovery on the first offline launch.
     for manifest in (HERE.parent / "updates").glob("*.json"):
         (projects / "updates").mkdir(exist_ok=True)
         shutil.copy2(manifest, projects / "updates" / manifest.name)
+        (projects / "updates" / manifest.name).chmod(0o644)
     for patch in BUNDLED:
         for source, relative in package_files(patch):
             destination = projects / "patches" / patch / relative

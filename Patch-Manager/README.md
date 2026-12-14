@@ -12,7 +12,27 @@ Close Scrap Mechanic before changing patches. Slim Connect Tool verifies the bui
 
 ## Linux AppImage
 
-Make `Scrap-Mechanic-Patch-Manager-x86_64.AppImage` executable and open it. It contains the GUI, patch installers, and the MCP stdio server. Use the same AppImage with `--cli` for patch commands, or configure your MCP client to run it with `--mcp --user-data "/path/to/User_<Steam ID>" serve`. Keep the file at that path while the client uses it.
+Make `Scrap-Mechanic-Patch-Manager-x86_64.AppImage` executable and open it. It contains the GUI, patch installers, and both MCP stdio servers. Use the same AppImage with `--cli` for patch commands, or configure your MCP client to run it with `--mcp --user-data "/path/to/User_<Steam ID>" serve`. Keep the file at that path while the client uses it.
+
+### Updating the AppImage
+
+If you have 1.3.0 or earlier, download the [latest AppImage](https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/latest/download/Scrap-Mechanic-Patch-Manager-x86_64.AppImage) once. Close the manager, replace the old file at the same path and make the new file executable. Keep it in a writable folder on a filesystem that supports hard links. Your user account must own the file.
+
+Starting with 1.4.0 the AppImage checks GitHub for a newer stable manager on launch and when you click **Check updates**. Click **Update and restart** to download it. The manager verifies the size and SHA-256 digest published by GitHub, runs the downloaded AppImage to check its version, and replaces the original at the same path. Settings, installed patches and MCP registrations stay in place. Restart running MCP clients to load the new servers.
+
+The previous version stays beside the AppImage with a suffix such as `.previous-1.4.0`. If the new window fails to start within 30 seconds, the updater restores the old file. For a later manual rollback, close the manager and move the backup back to the original path. Remove old backups when you no longer need them.
+
+Run the AppImage with `--cli manager-version` to print its version. Source checkouts use Git for manager updates.
+
+### Connect Codex or Claude Code
+
+In Patch Manager 1.4.0 or later, save your game and user data paths and enable the bridge you want. On its row choose **Copy setup → Codex** or **Copy setup → Claude Code**, paste the command into a terminal and run it. Repeat for the other bridge if needed, then restart the client. Claude Code registration uses user scope so the tools are available across projects. The commands use the saved paths at startup. Restart the client after changing profiles.
+
+**Scrap Mechanics MCP** edits creations in a running game. Its command starts the AppImage with `--mcp serve`. Enable the world mod and attach a numbered bridge part as described in the [live bridge guide](../patches/scrap-mechanics-mcp/README.md).
+
+**World Builder MCP (preview)** provides a separate tile and world editing server. Its command starts the AppImage with `--world-mcp`. **Open live plan…** displays a local diagram of an MCP world. Restart World Builder to refresh the 3D view. See the [setup and tool guide](../patches/world-builder-mcp/README.md).
+
+### Desktop integration and packaging
 
 The AppImage uses the desktop's XDG FileChooser portal for both folder pickers. Qt falls back to its own dialog if the portal is unavailable.
 

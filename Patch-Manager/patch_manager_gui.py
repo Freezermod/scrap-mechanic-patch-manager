@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import shlex
 import sys
 
 from PySide6.QtCore import QProcess, Qt, QTimer, QUrl
@@ -17,18 +18,25 @@ from PySide6.QtWidgets import (
     QInputDialog,
     QLabel,
     QLineEdit,
+    QMenu,
     QPushButton,
     QScrollArea,
     QVBoxLayout,
     QWidget,
 )
 
-from patch_manager import BULLET_EXPERIMENTS, BULLET_PROFILES, NOCLIP
+from manager_update import VERSION, identity, report_ready, running_image
+from patch_manager import BULLET_EXPERIMENTS, BULLET_PROFILES, MCP, NOCLIP, WORLD_MCP
 from patch_manager_config import APP_ID, Settings, config_path
 from patch_sources import catalog, subscriptions
 
 
 MANAGER = Path(__file__).with_name("patch_manager.py").resolve()
+UPDATER = MANAGER.with_name("manager_update.py")
+MCP_CLIENTS = {
+    "Codex": ["codex", "mcp", "add"],
+    "Claude Code": ["claude", "mcp", "add", "--scope", "user", "--transport", "stdio"],
+}
 DEFAULT_KEY = "V"
 KEY_NAMES = [*("ABCDEFGHIJKLMNOPQRSTUVWXYZ"), *(f"F{i}" for i in range(1, 13))]
 STYLE = """
@@ -62,6 +70,19 @@ QPushButton#configLink { border-color: transparent; background: transparent; col
 QPushButton#configLink:hover { background: #2c3031; }
 QPushButton#configLink:focus { border-color: #f3ad76; }
 """
+
+
+def mcp_setup_command(patch, client):
+    action = {MCP: "mcp", WORLD_MCP: "world-mcp"}[patch]
+    appimage = os.environ.get("APPIMAGE")
+    if appimage:
+        launch = [appimage, f"--{action}"]
+    else:
+        project = MANAGER.parent.parent / "patches" / patch
+        launch = ["uv", "run", "--project", str(project), "python", str(MANAGER), action]
+    if patch == MCP:
+        launch.append("serve")
+    return shlex.join([*MCP_CLIENTS[client], patch, "--", *launch])
 
 
 def refresh_style(widget):
@@ -170,7 +191,13 @@ class PatchManagerWindow(QWidget):
         self.command = None
         self.close_when_done = False
         self.patches = catalog()
-        self.setWindowTitle("Scrap Mechanic Patch Manager")
+        self.setWindowTitle(f"Scrap Mechanic Patch Manager {VERSION}")
+        self.manager_release = None
+        self.image_id = None
+        self.image = running_image()
+        self.manager_check = QProcess(self)
+        self.manager_check.finished.connect(self.checked_manager)
+        self.manager_check.errorOccurred.connect(self.manager_check_failed)
         self.setMinimumWidth(650)
         self.resize(820, 585)
         self.setStyleSheet(STYLE)
@@ -193,12 +220,26 @@ class PatchManagerWindow(QWidget):
         self.refresh_button.clicked.connect(lambda: self.run("refresh"))
         heading.addWidget(self.refresh_button)
         self.check_button = QPushButton("Check updates")
-        self.check_button.clicked.connect(lambda: self.run("check"))
+        self.check_button.clicked.connect(self.check_updates)
         heading.addWidget(self.check_button)
         self.sources_button = QPushButton("Patch sources…")
         self.sources_button.clicked.connect(self.edit_sources)
         heading.addWidget(self.sources_button)
         layout.addLayout(heading)
+
+        self.manager_banner = QWidget()
+        banner = QHBoxLayout(self.manager_banner)
+        banner.setContentsMargins(0, 0, 0, 0)
+        self.manager_info = label("", "secondary")
+        self.manager_info.setWordWrap(True)
+        banner.addWidget(self.manager_info, 1)
+        self.manager_button = QPushButton("Update and restart")
+        self.manager_button.setProperty("primary", True)
+        self.manager_button.clicked.connect(self.update_manager)
+        self.manager_button.setToolTip("Replace this AppImage and keep the previous version beside it")
+        banner.addWidget(self.manager_button)
+        self.manager_banner.hide()
+        layout.addWidget(self.manager_banner)
 
         paths, paths_layout = self.panel("Paths")
         form = QGridLayout()
@@ -259,6 +300,63 @@ class PatchManagerWindow(QWidget):
             field.blockSignals(False)
         self.render()
         QTimer.singleShot(0, lambda: self.run("refresh"))
+        if self.image:
+            try:
+                self.image_id = identity(self.image)
+            except (OSError, ValueError) as error:
+                self.manager_notice(f"Manager updates unavailable. {error}")
+            else:
+                self.check_manager(manual=False)
+
+    def manager_notice(self, text, release=None):
+        self.manager_release = release
+        self.manager_info.setTextFormat(Qt.TextFormat.PlainText)
+        self.manager_info.setText(text)
+        self.manager_button.setVisible(release is not None)
+        self.manager_banner.setVisible(bool(text))
+
+    def check_updates(self):
+        if self.image_id:
+            self.check_manager(manual=True)
+        settings = self.current_settings()
+        if settings.game or settings.user_data:
+            self.run("check")
+
+    def check_manager(self, manual):
+        self.manual_manager_check = manual
+        if self.manager_check.state() != QProcess.ProcessState.NotRunning:
+            return
+        self.manager_notice("Checking for a manager update…" if manual else "")
+        self.manager_check.start(sys.executable, [str(UPDATER), "check"])
+
+    def manager_check_failed(self, error):
+        if error == QProcess.ProcessError.FailedToStart:
+            self.manager_notice(f"Could not check the manager. {self.manager_check.errorString()}")
+
+    def checked_manager(self):
+        try:
+            result = json.loads(bytes(self.manager_check.readAllStandardOutput()))
+        except ValueError:
+            result = {"error": "Invalid response from the updater."}
+        if result.get("error"):
+            if self.manual_manager_check:
+                self.manager_notice(f"Manager update check failed. {result['error']}")
+        elif release := result.get("release"):
+            self.manager_notice(f"Patch Manager {release['version']} is available. Installed version {VERSION}.",
+                                release)
+        elif self.manual_manager_check:
+            self.manager_notice(f"Patch Manager {VERSION} is up to date.")
+
+    def update_manager(self):
+        release = self.manager_release
+        if not release or self.command is not None or self.save_paths() != self.saved_settings:
+            return
+        self.path_timer.stop()
+        self.command = ("manager-update", None)
+        self.render()
+        self.show_message("Downloading and verifying Patch Manager. It will restart automatically…")
+        self.process.start(sys.executable, [str(UPDATER), "install", self.image_id,
+                                            release["version"], release["sha256"]])
 
     def build_patch_rows(self):
         patches_layout = self.patches_layout
@@ -279,7 +377,25 @@ class PatchManagerWindow(QWidget):
             row.rollback_button.clicked.connect(lambda checked=False, patch=patch: self.run("rollback", patch))
             row.versions_button.clicked.connect(lambda checked=False, patch=patch: self.run("versions", patch))
             self.rows[patch] = row
-            if patch == NOCLIP:
+            if patch in (MCP, WORLD_MCP):
+                buttons = QHBoxLayout()
+                setup = QPushButton("Copy setup")
+                setup.setAccessibleName(f"Copy setup command for {row.name}")
+                setup.setToolTip("Copy a terminal command for Codex or Claude Code")
+                menu = QMenu(setup)
+                for client in MCP_CLIENTS:
+                    menu.addAction(client).triggered.connect(
+                        lambda checked=False, patch=patch, client=client: self.copy_mcp_setup(patch, client)
+                    )
+                setup.setMenu(menu)
+                buttons.addWidget(setup)
+                if patch == WORLD_MCP:
+                    preview = QPushButton("Open live plan…")
+                    preview.clicked.connect(self.open_world_plan)
+                    buttons.addWidget(preview)
+                buttons.addStretch()
+                row.copy_layout.addLayout(buttons)
+            elif patch == NOCLIP:
                 key_row = QHBoxLayout()
                 key_row.addWidget(label("Toggle key", "secondary"))
                 self.noclip_key = QComboBox()
@@ -396,6 +512,40 @@ class PatchManagerWindow(QWidget):
         self.message.setText(text)
         refresh_style(self.message)
 
+    def copy_mcp_setup(self, patch, client):
+        if self.save_paths() != self.saved_settings:
+            return
+        QApplication.clipboard().setText(mcp_setup_command(patch, client))
+        self.show_message(f"Copied setup for {self.rows[patch].name}. Run it in a terminal and restart {client}.")
+
+    def open_world_plan(self):
+        user = self.current_settings().user_data
+        if not user:
+            self.show_message("Choose the User data folder first.", error=True)
+            return
+        plans = {}
+        root = Path(user) / ".world-builder-mcp"
+        for path in sorted(root.glob("*/preview.html")):
+            if root.is_symlink() or path.parent.is_symlink() or path.is_symlink():
+                continue
+            try:
+                project = json.loads(path.with_name("project.json").read_text("utf-8"))
+                plans[f"{project['name']} · {path.parent.name[:8]}"] = path
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+        if not plans:
+            self.show_message("Create a world with World Builder MCP to see its live plan here.")
+            return
+        name = next(iter(plans))
+        if len(plans) > 1:
+            name, ok = QInputDialog.getItem(self, "Live world plan", "World", sorted(plans), 0, False)
+            if not ok:
+                return
+        if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(plans[name]))):
+            self.show_message(f"Could not open {plans[name]}", error=True)
+        else:
+            self.show_message(f"Opening the live plan for {name} in your browser.")
+
     def open_config(self):
         directory = self.settings_file.parent
         try:
@@ -410,7 +560,8 @@ class PatchManagerWindow(QWidget):
         settings = self.current_settings()
         busy = self.command is not None
         self.refresh_button.setEnabled(not busy)
-        self.check_button.setEnabled(not busy and bool(settings.game or settings.user_data))
+        self.check_button.setEnabled(not busy and bool(self.image_id or settings.game or settings.user_data))
+        self.manager_button.setEnabled(not busy)
         self.sources_button.setEnabled(not busy)
         for widget in (*self.fields.values(), *self.browse_buttons):
             widget.setEnabled(not busy)
@@ -525,6 +676,13 @@ class PatchManagerWindow(QWidget):
             self.handle_process_error(stderr.strip() or "The patch manager returned an invalid response.")
             return
 
+        if action == "manager-update":
+            if result.get("error") or not result.get("backup"):
+                self.handle_process_error(result.get("error") or "Manager update failed.")
+            else:
+                self.command = None
+                self.close()
+            return
         if action in ("add-source", "refresh", "pause-catalog"):
             if result.get("error"):
                 self.show_message(result["error"], error=True)
@@ -561,7 +719,7 @@ class PatchManagerWindow(QWidget):
                 elif failed:
                     self.show_message(f"{count} updates available. Could not check {failed} patches.", error=True)
                 else:
-                    self.show_message(f"{count} patch updates available." if count else "No updates found.")
+                    self.show_message(f"{count} patch updates available." if count else "No patch updates found.")
         elif "error" in result.get(patch, {}):
             self.action_error[patch] = result[patch]["error"]
             verb = {"versions": "load versions for", "select": "switch versions for"}.get(action, action)
@@ -608,6 +766,9 @@ class PatchManagerWindow(QWidget):
             self.close_when_done = True
             event.ignore()
             return
+        if self.manager_check.state() != QProcess.ProcessState.NotRunning:
+            self.manager_check.kill()
+            self.manager_check.waitForFinished(1000)
         self.save_paths()
         super().closeEvent(event)
 
@@ -620,6 +781,7 @@ def main():
     app.setFont(QFont("Inter"))
     window = PatchManagerWindow()
     window.show()
+    QTimer.singleShot(0, report_ready)
     return app.exec()
 
 
