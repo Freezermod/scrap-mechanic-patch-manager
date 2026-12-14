@@ -11,6 +11,7 @@
     "updates/renderer-performance.json",
     "updates/scrap-mechanics-mcp.json",
     "updates/slim-connect-tool.json",
-    "updates/water-performance.json"
+    "updates/water-performance.json",
+    "updates/world-builder-mcp.json"
   ]
 }

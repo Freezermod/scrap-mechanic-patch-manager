@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "id": "world-builder-mcp",
+  "name": "World Builder MCP (preview)",
+  "description": "Create tiles and worlds from game assets. Start the AppImage with --world-mcp.",
+  "version": "0.1.0",
+  "entry_point": "world_builder_mcp.py",
+  "paths": [
+    "game",
+    "user_data"
+  ],
+  "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/world-builder-mcp-v0.1.0/world-builder-mcp-0.1.0.zip",
+  "sha256": "aa0fd87085ee69b2806c06634dc428f8e7ca92f22d0786b9ef3b68638b24484d"
+}
