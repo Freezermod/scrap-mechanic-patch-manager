@@ -8,6 +8,26 @@ For a source checkout, run this from the repository root.
 uv run --project patches/world-builder-mcp python Patch-Manager/patch_manager.py world-mcp studio
 ```
 
+Click the 3D view to fly with **WASD** or **ZQSD**. Forward and backward follow the viewing direction. Use **E** to climb, **C** to descend and **Shift** to move faster. Drag with the middle mouse button to look around from a fixed position. Left drag orbits, right drag pans and the wheel zooms. Double-click an object to focus.
+
+**Cutaway** hides terrain and clips objects above the chosen world height. Start at −1.1 m to look below street level. Picking follows the visible surfaces. Switching projects resets the cutaway. The MCP equivalent is `studio_render(clip_above=-1.1, hide_ground=True, ...)`. Both options only affect the preview.
+
+Asset origins can be placed from −128 to +512 m relative to local ground. High placements are experimental. Check tall buildings in the game after export. Separate roof caps from cores and keep street markings clear of pavements. Surfaces at the same height can flicker even with the preview's logarithmic depth buffer.
+
+## Collections
+
+Ctrl-click editable models to select several, then click **Group**. Enter a path such as `Subway/Stations/42 St`, or leave it blank to ungroup. Each object belongs to at most one path. Parents include every descendant. Double-click a collection to frame its object origins. Uncheck a branch to hide it, use **Solo** to isolate it, or **Show all** to clear visibility filters. A hidden parent hides all children. Solo overrides checkboxes. Visibility affects preview and picking only. Overlap checks and export include all objects.
+
+**Transform** moves, rotates, renames or duplicates a selected branch. Rotation uses the mean of the object origins. Translation is in world metres, preserving absolute heights across slopes. Terrain and linked tiles stay fixed. Water must still fit within its original cell dimensions and remain unrotated. Make a backup before bulk changes. The draft saves immediately.
+
+Collections belong to the `.smworld` draft. Native export flattens them. The MCP exposes collection counts and per-object paths through `studio_inspect`. Pass `group` to filter `studio_inspect`, isolate `studio_render`, or assign additions in `studio_edit`. Use `studio_group` to move existing indices between collections and `studio_transform_group` to transform a whole branch. Read the latest revision before each edit.
+
+**Linked copies** use Transform → Duplicate into new path → Link new copy to source. Set the offset and angle and provide a unique path. Edits to the source update all its copies on save. Transform the root of a copy to adjust its relative placement, or choose Make independent to edit its contents. Copies follow the mean of the current source object origins. Nested links are unsupported. Keep at least one object in the source while linked. A linked copy is expanded into ordinary objects for native export. Index numbers can change after saving a draft with instances.
+
+**Compare collections** checks two branches using yaw-aligned visual bounds. Use the same branch twice for internal checks. Matching top heights filters to possible coplanar top faces within 2 mm. This is a warning about bounding boxes, not a mesh-level proof. For roads use the asphalt paint in Obstacle paint, set the vertical gap to vehicle height and select Only objects protruding above obstacles. Turn on Recheck on each draft edit to repeat this check while working. The watch lasts until the comparison is changed, a full overlap check runs or another project opens.
+
+The MCP tools are `studio_instance`, `studio_history` and `studio_collection_clearance`. Use the current draft revision for changes. Reconnect the MCP after updating its source.
+
 ## Projects and imports
 
 **New draft** starts a continuous landscape. In **Projects**, double-click a draft to resume it. Opening an MCP recipe creates an independent editable copy, including the generated terrain heights. A recipe represents the MCP's last saved state. Manual changes made later in the game's editor are only present in the native world.
@@ -16,9 +36,9 @@ uv run --project patches/world-builder-mcp python Patch-Manager/patch_manager.py
 
 **Tiles** lists game, Survival, local Tile Editor and installed Workshop tiles. Import as a draft, link a tile at the camera target's cell, or **Extract editable copy**. Linked tiles occupy their original footprint. Add generated terrain and assets in vacant cells. Extraction copies just the heights and recognized terrain assets into editable cells, omitting other tile data. Use linked tiles to preserve original content. The reader supports tile layouts 5, 6, 9, 11, 12, 13 and 15, and square v1/v2 worlds with 4, 8, 16, 20 or 32 cells per side.
 
-Studio saves JSON drafts under `User_<ID>/.world-builder-mcp/studio/<id>.smworld`. Keep a backup of this folder. Drafts reference installed models and tiles by ID. Keep their packs installed. Changes save automatically without undo. **Export world** requires a new name and generates native files only when requested. Restart the game's World Builder before opening the exported copy.
+Studio saves JSON drafts under `User_<ID>/.world-builder-mcp/studio/<id>.smworld`. Keep a backup of this folder. Drafts reference installed models and tiles by ID. Keep their packs installed. Changes save automatically. Undo and Redo use up to 20 previous local draft revisions. History stays in a separate project history directory and does not travel with a shared draft. Restoring a revision creates a fresh revision number. The installed world changes only at export. **Export world** requires a new name and generates native files only when requested. Restart the game's World Builder before opening the exported copy.
 
-## Large builds in World Builder MCP 0.2.1
+## Large builds in World Builder MCP
 
 Studio no longer imposes a world-wide object count. Every cell of a 32 × 32 world can be generated, including all 1,024 cells in a single export. An object's pivot determines its cell. A draft can hold up to 1,048,576 editable terrain assets or 192 MiB of uncompressed asset records per 64 m cell, whichever comes first.
 

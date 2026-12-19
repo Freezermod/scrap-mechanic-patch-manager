@@ -1,6 +1,7 @@
 """World Studio desktop client. The MCP and UI edit the same versioned drafts."""
 
 import math
+import time
 from dataclasses import asdict
 from functools import wraps
 
@@ -24,14 +25,30 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFormLayout,
     QSplitter,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QDialog,
+    QDialogButtonBox,
+    QCheckBox,
 )
 from projects import Projects
-from studio import Studio, Scene
-from viewport import Renderer
+from studio import (
+    Studio,
+    Scene,
+    members,
+    group_counts,
+    assign_group,
+    remove_objects,
+    transform_group,
+    linked_indices,
+    instance_group,
+    unlink_group,
+)
+from viewport import Renderer, camera_axes
 from models import Models
 from tile_format import Asset
 from world_format import Placement
-from intersection import intersections
+from intersection import intersections, collection_clearance
 
 STYLE = """
 QWidget {background:#172129;color:#e6eef1;font:14px 'Inter';}
@@ -42,9 +59,9 @@ QPushButton,QLineEdit,QComboBox,QDoubleSpinBox {padding:7px;border:1px solid #37
 QPushButton:hover {background:#304855;}
 QPushButton:checked,QPushButton#primary {background:#47c9af;color:#11262b;font-weight:600;}
 QPushButton:disabled {color:#79909a;background:#24323a;}
-QListWidget {background:#111c23; border:1px solid #30444e;border-radius:5px;}
+QTreeWidget, QListWidget {background:#111c23; border:1px solid #30444e;border-radius:5px;}
 QListWidget::item {padding:6px;}
-QListWidget::item:selected {background:#275a5b;color:white;}
+QTreeWidget::item:selected, QListWidget::item:selected {background:#275a5b;color:white;}
 QSplitter::handle {background:#101820;}
 """
 
@@ -82,6 +99,11 @@ class Canvas(QLabel):
     def __init__(self, window):
         super().__init__()
         self.win = window
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.held = set()
+        self.motion = QTimer(self)
+        self.motion.setInterval(16)
+        self.motion.timeout.connect(self.advance)
         self.setMinimumSize(360, 300)
         self.setScaledContents(True)
         self.setText("Open a project or create a draft")
@@ -89,6 +111,59 @@ class Canvas(QLabel):
         self.start = None
         self.setStyleSheet("background:#102028;color:#acc3cc")
         self.setSizePolicy(self.sizePolicy().Policy.Ignored, self.sizePolicy().Policy.Ignored)
+
+    def keyPressEvent(self, event):
+        if event.key() not in (
+            Qt.Key_W,
+            Qt.Key_Z,
+            Qt.Key_S,
+            Qt.Key_A,
+            Qt.Key_Q,
+            Qt.Key_D,
+            Qt.Key_E,
+            Qt.Key_C,
+        ) or (event.modifiers() & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)):
+            return super().keyPressEvent(event)
+        if not event.isAutoRepeat():
+            self.held.add(event.key())
+            if not self.motion.isActive():
+                self.last_move = time.monotonic()
+                self.motion.start()
+
+    def keyReleaseEvent(self, event):
+        if event.key() not in self.held:
+            return super().keyReleaseEvent(event)
+        if not event.isAutoRepeat():
+            self.advance()
+            self.held.remove(event.key())
+            if not self.held:
+                self.motion.stop()
+
+    def focusOutEvent(self, event):
+        self.motion.stop()
+        self.held.clear()
+        super().focusOutEvent(event)
+
+    def advance(self):
+        now = time.monotonic()
+        dt = min(now - self.last_move, 0.1)
+        self.last_move = now
+        keys = self.held
+        forward = (Qt.Key_W in keys or Qt.Key_Z in keys) - (Qt.Key_S in keys)
+        right = (Qt.Key_D in keys) - (Qt.Key_A in keys or Qt.Key_Q in keys)
+        up = (Qt.Key_E in keys) - (Qt.Key_C in keys)
+        w = self.win
+        lateral, back = camera_axes(w.angle, w.tilt)
+        direction = right * lateral - forward * back
+        direction[2] += up
+        length = np.linalg.norm(direction)
+        if length < 1e-6:
+            return
+        speed = 24.0
+        if QApplication.keyboardModifiers() & Qt.ShiftModifier:
+            speed *= 6
+        w.target += direction * (speed * dt / length)
+        w.queue()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -100,6 +175,7 @@ class Canvas(QLabel):
         self.win.queue()
 
     def mousePressEvent(self, event):
+        self.setFocus(Qt.MouseFocusReason)
         self.start = self.last = event.position()
 
     def mouseMoveEvent(self, event):
@@ -108,9 +184,15 @@ class Canvas(QLabel):
         delta = event.position() - self.last
         self.last = event.position()
         w = self.win
-        if event.buttons() & Qt.LeftButton and not event.modifiers() & Qt.ShiftModifier:
+        if event.buttons() & Qt.MiddleButton:
+            # Rotate about the eye instead of the current orbit target.
+            eye = w.target + camera_axes(w.angle, w.tilt)[1] * w.distance
+            w.angle -= delta.x() * 0.25
+            w.tilt = min(89.9, max(-89.9, w.tilt + delta.y() * 0.25))
+            w.target = eye - camera_axes(w.angle, w.tilt)[1] * w.distance
+        elif event.buttons() & Qt.LeftButton and (self.held or not event.modifiers() & Qt.ShiftModifier):
             w.angle -= delta.x() * 0.35
-            w.tilt = min(90, max(-8, w.tilt + delta.y() * 0.35))
+            w.tilt = min(90, max(-89.9, w.tilt + delta.y() * 0.35))
         else:
             a = math.radians(w.angle)
             c, s = math.cos(a), math.sin(a)
@@ -127,12 +209,18 @@ class Canvas(QLabel):
             and (event.position() - self.start).manhattanLength() < 4
             and self.win.scene
         ):
-            self.win.select(self.win.renderer.pick(int(event.position().x()), int(event.position().y())))
+            self.win.select(
+                self.win.renderer.pick(int(event.position().x()), int(event.position().y())),
+                additive=bool(event.modifiers() & Qt.ControlModifier),
+            )
         self.start = None
 
     def mouseDoubleClickEvent(self, event):
         if self.win.scene:
-            self.win.select(self.win.renderer.pick(int(event.position().x()), int(event.position().y())))
+            self.win.select(
+                self.win.renderer.pick(int(event.position().x()), int(event.position().y())),
+                additive=bool(event.modifiers() & Qt.ControlModifier),
+            )
             self.win.focus()
 
 
@@ -145,7 +233,8 @@ class Window(QMainWindow):
         self.lock = FileLock(self.studio.db.root / "editor.lock", timeout=5)
         self.models = Models(self.studio.db)
         self.renderer = Renderer()
-        self.scene = self.draft = None
+        self.scene = self.draft = self.watch = None
+        self.linked = set()
         self.target = np.zeros(3)
         self.distance, self.angle, self.tilt = 400, 20, 48
         self.selected = -1
@@ -191,9 +280,11 @@ class Window(QMainWindow):
         self.extract_button = button(side, "Extract editable copy", self.extract_tile)
         self.tile_button = button(side, "Link tile at target", self.place_tile)
         button(side, "Refresh library", self.refresh)
+        self.group_panel(side)
         split.addWidget(left)
         self.canvas = Canvas(self)
         split.addWidget(self.canvas)
+        self.canvas.setFocus()
         right = QWidget()
         panel = QVBoxLayout(right)
         panel.addWidget(label("SELECTION"))
@@ -216,13 +307,33 @@ class Window(QMainWindow):
         self.apply = button(row, "Apply", self.change)
         self.remove = button(row, "Remove", lambda: self.change(True))
         button(row, "Focus", self.focus)
-        panel.addWidget(label("OVERLAPS"))
+        section = QHBoxLayout()
+        panel.addLayout(section)
+        self.cutaway = button(section, "Cutaway", self.queue, toggle=True)
+        self.ceiling = QDoubleSpinBox()
+        self.ceiling.setRange(-192, 600)
+        self.ceiling.setValue(-1.1)
+        self.ceiling.setSuffix(" m")
+        self.ceiling.setToolTip("Hide terrain and everything above this absolute height")
+        self.ceiling.valueChanged.connect(self.queue)
+        section.addWidget(self.ceiling)
+        history = QHBoxLayout()
+        panel.addLayout(history)
+        self.undo = button(history, "Undo", self.history_step)
+        self.redo = button(history, "Redo", lambda: self.history_step(True))
+        self.undo.setEnabled(False)
+        self.redo.setEnabled(False)
+        button(panel, "Compare collections", self.check_groups)
         self.report = label("Check nearby surfaces for intersections. Intentional joins may appear.")
         panel.addWidget(self.report)
         self.problems = QListWidget()
         panel.addWidget(self.problems, 1)
         self.problems.currentRowChanged.connect(self.show_pair)
-        panel.addWidget(label("Drag to orbit · Right drag to pan\nWheel to zoom · Double-click to focus"))
+        panel.addWidget(
+            label(
+                "Click view · WASD/ZQSD fly · Shift boost\nE/C up/down · Middle drag to look\nDrag to orbit · Right drag to pan\nWheel to zoom · Double-click to focus"
+            )
+        )
         split.addWidget(right)
         split.setSizes([255, 925, 260])
         split.setStretchFactor(1, 1)
@@ -383,11 +494,242 @@ class Window(QMainWindow):
         if not self.scene or not 0 <= i < self.scene.editable:
             return
         if remove:
-            self.edit(lambda d: d["assets"].pop(i))
+            self.edit(lambda d: remove_objects(d, {i}))
         else:
             values = {k: v.value() for k, v in self.fields.items()}
             self.edit(lambda d: d["assets"][i].update(values))
             self.select(i)
+
+    @guarded
+    def history_step(self, redo=False):
+        if not self.draft:
+            return
+        with self.lock:
+            d = self.studio.restore(self.draft["id"], self.draft["revision"], redo)
+        self.show_draft(d)
+
+    @guarded
+    def check_groups(self):
+        if not self.draft or not self.nodes:
+            raise ValueError("Group models before comparing collections.")
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Compare collections")
+        form = QFormLayout(dialog)
+        source, target = QComboBox(), QComboBox()
+        for field in (source, target):
+            field.addItems(self.nodes)
+        if self.tree.currentItem():
+            source.setCurrentText(self.current_group())
+        form.addRow("Models", source)
+        form.addRow("Obstacles", target)
+        paint = QLineEdit()
+        paint.setPlaceholderText("Optional RRGGBB")
+        form.addRow("Obstacle paint", paint)
+        gap = QDoubleSpinBox()
+        gap.setRange(0, 64)
+        gap.setValue(0.1)
+        form.addRow("Vertical gap (m)", gap)
+        tops = QCheckBox("Only matching top heights (±2 mm)")
+        form.addRow(tops)
+        above = QCheckBox("Only objects protruding above obstacles")
+        tops.toggled.connect(above.setDisabled)
+        form.addRow(above)
+        auto = QCheckBox("Recheck on each draft edit")
+        auto.setChecked(self.watch is not None)
+        form.addRow(auto)
+        actions = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        actions.accepted.connect(dialog.accept)
+        actions.rejected.connect(dialog.reject)
+        form.addRow(actions)
+        if dialog.exec():
+            settings = dict(
+                source=source.currentText(),
+                target=target.currentText(),
+                paint=paint.text().strip(),
+                vertical_gap=gap.value(),
+                matching_tops=tops.isChecked(),
+                above_only=above.isChecked() and not tops.isChecked(),
+            )
+            self.watch = settings if auto.isChecked() else None
+            self.compare(settings)
+            self.upload()
+
+    def compare(self, settings):
+        result = collection_clearance(self.draft, self.scene, self.models, **settings)
+        self.problems.clear()
+        self.hits = result["pairs"]
+        self.report.setText(
+            f"{len(self.hits)}{'+' if result['limited'] else ''} possible conflicts · "
+            f"{len(result['missing'])} unresolved · {'watching edits' if self.watch else 'visual bounds'}"
+        )
+        self.problems.addItems([f"#{p['a']} × #{p['b']}  ·  {p['overlap']:.2f} m" for p in self.hits])
+
+    def group_panel(self, side):
+        side.addWidget(label("COLLECTIONS   ·   Preview visibility"))
+        self.tree = QTreeWidget()
+        self.tree.setHeaderHidden(True)
+        self.tree.setIndentation(12)
+        self.tree.setMinimumHeight(100)
+        self.tree.itemChanged.connect(self.visibility_changed)
+        self.tree.itemDoubleClicked.connect(lambda *_: self.frame_group())
+        side.addWidget(self.tree, 1)
+        self.nodes = {}
+        self.picks = set()
+        self.solo = ""
+        self.paths = {}
+        row = QHBoxLayout()
+        side.addLayout(row)
+        button(row, "Solo", self.isolate)
+        button(row, "Show all", self.show_all)
+        row = QHBoxLayout()
+        side.addLayout(row)
+        self.assign = button(row, "Group", self.assign_picks)
+        self.assign.setToolTip("Ctrl-click models to select several, then assign a collection path.")
+        button(row, "Transform", self.move_group)
+
+    def current_group(self):
+        item = self.tree.currentItem()
+        if not item:
+            raise ValueError("Select a collection in the tree.")
+        return item.data(0, Qt.UserRole)
+
+    def rebuild_tree(self, reset):
+        previous = (
+            {}
+            if reset
+            else {
+                path: (item.isExpanded(), item.checkState(0), item.isSelected())
+                for path, item in self.nodes.items()
+            }
+        )
+        self.tree.blockSignals(True)
+        try:
+            self.tree.clear()
+            self.nodes.clear()
+            self.paths = {i: path for path, ids in self.draft.get("groups", {}).items() for i in ids}
+            for path, count in group_counts(self.draft).items():
+                parent, _, name = path.rpartition("/")
+                if path in self.draft.get("instances", {}):
+                    name += " [linked]"
+                item = QTreeWidgetItem(self.nodes.get(parent, self.tree), [f"{name}  ·  {count:,}"])
+                item.setData(0, Qt.UserRole, path)
+                item.setToolTip(0, path + "   ·   Double-click to frame")
+                expanded, state, selected = previous.get(path, (False, Qt.Checked, False))
+                item.setCheckState(0, state)
+                item.setExpanded(expanded)
+                if selected:
+                    self.tree.setCurrentItem(item)
+                self.nodes[path] = item
+            if reset or self.solo not in self.nodes:
+                self.solo = ""
+        finally:
+            self.tree.blockSignals(False)
+
+    def visible_indices(self):
+        if self.solo:
+            return members(self.draft, self.solo)
+        hidden = [path for path, node in self.nodes.items() if node.checkState(0) == Qt.Unchecked]
+        if not hidden:
+            return None
+        visible = set(range(len(self.scene.objects)))
+        for path in hidden:
+            visible.difference_update(members(self.draft, path))
+        return visible
+
+    def visibility_changed(self, item=None, column=0):
+        if not self.scene:
+            return
+        if item:
+            self.solo = ""
+        self.select(-1)
+        self.upload()
+
+    @guarded
+    def isolate(self):
+        name = self.current_group()
+        self.solo = "" if name == self.solo else name
+        self.visibility_changed()
+
+    def show_all(self):
+        self.solo = ""
+        self.tree.blockSignals(True)
+        for node in self.nodes.values():
+            node.setCheckState(0, Qt.Checked)
+        self.tree.blockSignals(False)
+        self.visibility_changed()
+
+    @guarded
+    def frame_group(self):
+        ids = members(self.draft, self.current_group())
+        points = np.array([(a.x, a.y, a.z) for a in (self.scene.objects[i] for i in ids)])
+        self.target = (points.min(axis=0) + points.max(axis=0)) / 2
+        self.distance = max(24, float(np.ptp(points, axis=0).max()) * 1.4)
+        self.canvas.setFocus()
+        self.queue()
+
+    @guarded
+    def assign_picks(self):
+        if not self.picks:
+            raise ValueError("Select an editable model. Ctrl-click to add more.")
+        initial = self.current_group() if self.tree.currentItem() else ""
+        path, ok = QInputDialog.getText(
+            self, "Group models", "Collection path (e.g. Subway/Stations). Blank to ungroup.", text=initial
+        )
+        if ok:
+            self.edit(lambda d: assign_group(d, self.picks, path.strip()))
+
+    @guarded
+    def move_group(self):
+        path = self.current_group()
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Transform collection")
+        form = QFormLayout(dialog)
+        form.addRow(
+            label(
+                f"{path} · {len(members(self.draft, path)):,} models\nTerrain stays fixed. Changes save immediately."
+            )
+        )
+        target = QLineEdit(path)
+        form.addRow("Collection path", target)
+        duplicate = QCheckBox("Duplicate into new path")
+        form.addRow(duplicate)
+        linked = QCheckBox("Link new copy to source")
+        linked.setEnabled(False)
+        duplicate.toggled.connect(linked.setEnabled)
+        form.addRow(linked)
+        unlink = QCheckBox("Make independent")
+        if path in self.draft.get("instances", {}):
+            form.addRow(unlink)
+            duplicate.setEnabled(False)
+            target.setReadOnly(True)
+        offsets = []
+        for title in ("Move X (m)", "Move Y (m)", "Move Z (m)", "Rotate (°)"):
+            field = QDoubleSpinBox()
+            field.setRange(-4096, 4096)
+            field.setDecimals(3)
+            form.addRow(title, field)
+            offsets.append(field)
+        actions = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        actions.accepted.connect(dialog.accept)
+        actions.rejected.connect(dialog.reject)
+        form.addRow(actions)
+        if dialog.exec():
+            dest = target.text().strip()
+            if unlink.isChecked():
+                self.edit(lambda d: unlink_group(d, path))
+                return
+            if duplicate.isChecked() and linked.isChecked():
+                self.edit(lambda d: instance_group(d, path, dest, *(field.value() for field in offsets)))
+                return
+            self.edit(
+                lambda d: transform_group(
+                    d,
+                    path,
+                    *(field.value() for field in offsets),
+                    destination=dest if dest != path else None,
+                    duplicate=duplicate.isChecked(),
+                )
+            )
 
     def poll(self):
         try:
@@ -404,8 +746,16 @@ class Window(QMainWindow):
     list_stamp = 0
 
     def show_draft(self, d, reset=False):
+        if reset:
+            self.watch = None
+            self.cutaway.setChecked(False)
+        self.linked = linked_indices(d)
+        history = self.studio.history(d)
+        self.undo.setEnabled(bool(history["undo"]))
+        self.redo.setEnabled(bool(history["redo"]))
         self.scene = Scene(self.studio, d)
         self.draft = d
+        self.rebuild_tree(reset)
         self.modified = self.studio.path(d["id"]).stat().st_mtime_ns
         if self.studio.read(d["id"])["revision"] != d["revision"]:
             self.modified = 0
@@ -414,6 +764,12 @@ class Window(QMainWindow):
         self.hits = []
         self.report.setText("Run Check overlaps for this revision.")
         self.select(-1)
+        if self.watch:
+            try:
+                self.compare(self.watch)
+            except ValueError as exc:
+                self.report.setText(str(exc))
+                self.watch = None
         self.upload()
         if reset:
             self.home()
@@ -444,11 +800,20 @@ class Window(QMainWindow):
         self.distance = min(self.distance, 24)
         self.queue()
 
-    def select(self, i):
+    def select(self, i, additive=False):
         if not self.scene or not 0 <= i < len(self.scene.objects):
             i = -1
         self.selected = i
-        editable = i >= 0 and i < self.scene.editable
+        editable = i >= 0 and i < self.scene.editable and i not in self.linked
+        if not additive:
+            self.picks.clear()
+        if editable:
+            if additive and i in self.picks:
+                self.picks.remove(i)
+            else:
+                self.picks.add(i)
+        self.assign.setText(f"Group ({len(self.picks)})")
+        self.assign.setEnabled(bool(self.picks))
         self.apply.setEnabled(editable)
         self.remove.setEnabled(editable)
         self.selection.setText("No selection")
@@ -458,8 +823,16 @@ class Window(QMainWindow):
             meta = self.scene.db.library.get(a.asset_id, {})
             self.selection.setText(str(i) + "  " + meta.get("name", "Unknown asset"))
             source = meta.get("source") or meta.get("workshop", {}).get("name", "Game")
-            kind = "Reference" if meta.get("reference") else "Editable" if editable else "Linked tile"
-            self.detail.setText(f"{source}\n{kind}  ·  World Z {a.z:.2f} m")
+            kind = (
+                "Linked instance"
+                if i in self.linked
+                else "Reference"
+                if meta.get("reference")
+                else "Editable"
+                if editable
+                else "Linked tile"
+            )
+            self.detail.setText(f"{source}\n{kind}  ·  World Z {a.z:.2f} m\n{self.paths.get(i, '')}")
         for key, field in self.fields.items():
             field.setEnabled(editable)
             field.setValue(self.draft["assets"][i][key] if editable else getattr(a, key) if i >= 0 else 0)
@@ -469,6 +842,7 @@ class Window(QMainWindow):
     def check(self):
         if not self.scene:
             return
+        self.watch = None
         result = intersections(self.scene, self.models)
         self.hits = result["pairs"]
         self.report.setText(
@@ -487,9 +861,12 @@ class Window(QMainWindow):
         if not self.scene:
             return
         marked = {pair[key] for pair in self.hits for key in ("a", "b")}
-        stats = self.renderer.upload(self.scene, self.models, self.collision.isChecked(), marked)
+        stats = self.renderer.upload(
+            self.scene, self.models, self.collision.isChecked(), marked, visible=self.visible_indices()
+        )
         self.status.setText(
-            f"{len(self.scene.objects):,} objects    /    "
+            (f"Solo {self.solo}   ·   " if self.solo else "")
+            + f"{len(self.scene.objects):,} objects    /    "
             + "   ·   ".join(f"{v:,} {k}" for k, v in stats.items())
             + (
                 f"    /    {len(self.scene.warnings)} unresolved tiles    " + self.scene.warnings[0][:75]
@@ -509,7 +886,16 @@ class Window(QMainWindow):
             return
         w, h = self.canvas.width(), self.canvas.height()
         pixels = self.renderer.render(
-            w, h, self.target, self.distance, self.angle, self.tilt, self.selected, self.grid.isChecked()
+            w,
+            h,
+            self.target,
+            self.distance,
+            self.angle,
+            self.tilt,
+            self.selected,
+            self.grid.isChecked(),
+            clip_above=self.ceiling.value() if self.cutaway.isChecked() else None,
+            hide_ground=self.cutaway.isChecked(),
         )
         self.canvas.setPixmap(
             QPixmap.fromImage(QImage(pixels, w, h, w * 4, QImage.Format_RGBA8888).mirrored())

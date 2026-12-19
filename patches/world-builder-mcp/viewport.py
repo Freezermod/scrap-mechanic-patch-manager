@@ -30,9 +30,14 @@ in vec3 world,tint;
 flat in int object_id;
 uniform int picked;
 uniform bool grid;
+uniform float clip_above;
+uniform bool hide_ground;
 layout(location=0) out vec4 color;
 layout(location=1) out int tag;
 void main(){
+    if(world.z > clip_above || (hide_ground && object_id==0))discard;
+    // Keep centimetre-scale trim distinct even far from a street-level camera.
+    gl_FragDepth=log2(1.0+1.0/gl_FragCoord.w)/log2(8001.0);
     vec3 normal=normalize(cross(dFdx(world),dFdy(world)));
     float light=.78+.29*dot(normal,normalize(vec3(-.45,-.55,1.)));
     vec3 rgb=tint*light;
@@ -50,10 +55,15 @@ void main(){
 """
 
 
-def camera(target, distance, azimuth, elevation, aspect):
+def camera_axes(azimuth, elevation):
     a, e = map(math.radians, (azimuth, elevation))
     back = np.array([math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)])
     right = np.array([math.cos(a), math.sin(a), 0])
+    return right, back
+
+
+def camera(target, distance, azimuth, elevation, aspect):
+    right, back = camera_axes(azimuth, elevation)
     axes = np.array([right, np.cross(back, right), back])
     view = np.eye(4)
     view[:3, :3] = axes
@@ -99,15 +109,21 @@ class Renderer:
         self.ctx = gl.create_standalone_context(backend="egl")
         self.program = self.ctx.program(vertex_shader=VERTEX, fragment_shader=FRAGMENT)
         self.ctx.enable(gl.DEPTH_TEST)
-        self.buffers = []
+        self.cache = {}
         self.batches = []
         self.frame = None
 
     def clear(self):
-        for item in self.buffers:
-            item.release()
-        self.buffers.clear()
+        for _, batches in self.cache.values():
+            self.release(batches)
+        self.cache.clear()
         self.batches.clear()
+
+    @staticmethod
+    def release(batches):
+        for vao, transforms, indices, positions, _ in batches:
+            for resource in (vao, transforms, indices, positions):
+                resource.release()
 
     def batch(self, verts, faces, instances):
         positions = self.ctx.buffer(np.ascontiguousarray(verts, "f4"))
@@ -118,19 +134,54 @@ class Renderer:
             [(positions, "3f", "point"), (transforms, "4f 4f 4f 4f /i", "row0", "row1", "row2", "paint")],
             indices,
         )
-        self.buffers.extend([vao, transforms, indices, positions])
-        self.batches.append((vao, len(instances)))
+        return vao, transforms, indices, positions, len(instances)
 
-    def upload(self, scene, models, collision=False, issues=()):
-        self.clear()
+    def upload(self, scene, models, collision=False, issues=(), visible=None):
+        # Partition by original index so an edit only invalidates its own chunk.
+        # Include picking IDs and highlight state, even when two models look alike.
         self.stats = Counter()
-        self.batch(*ground(scene), [[1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.47, 0.63, 0.36, 0]])
+        self.rebuilt = 0
+        terrain_key = (scene.size, {k: np.asarray(v, dtype="f8").tobytes() for k, v in scene.grids.items()})
+        if None not in self.cache or self.cache[None][0] != terrain_key:
+            mesh = self.batch(*ground(scene), [[1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.47, 0.63, 0.36, 0]])
+            if None in self.cache:
+                self.release(self.cache[None][1])
+            self.cache[None] = terrain_key, [mesh]
         groups = defaultdict(list)
         for i, a in enumerate(scene.objects):
-            groups[a.asset_id].append(i)
-        for uid, rows in groups.items():
+            if visible is None or i in visible:
+                groups[a.asset_id, i // 1024].append(i)
+        for old in list(self.cache):
+            if old is not None and old not in groups:
+                self.release(self.cache.pop(old)[1])
+        for chunk, rows in groups.items():
+            uid = chunk[0]
             parts, mode = models.parts(uid, collision)
             self.stats[mode] += len(rows)
+            signature = (
+                models,
+                collision,
+                tuple(
+                    (
+                        i,
+                        a.x,
+                        a.y,
+                        a.z,
+                        a.yaw,
+                        a.pitch,
+                        a.roll,
+                        tuple(a.scale),
+                        tuple(a.colors.items()),
+                        i in issues,
+                    )
+                    for i in rows
+                    for a in (scene.objects[i],)
+                ),
+            )
+            if chunk in self.cache and self.cache[chunk][0] == signature:
+                continue
+            self.rebuilt += len(rows)
+            meshes = []
             defaults = scene.db.library.get(uid, {}).get("colors", {})
             # One packed instance buffer per model, reused across its materials.
             instances = np.empty((len(rows), 16), dtype="f4")
@@ -151,10 +202,26 @@ class Renderer:
                         code = "ff3735"
                     rgb = [v / 255 for v in bytes.fromhex(code[:6])]
                     instances[j, 12:15] = rgb
-                self.batch(pts, indices, instances)
+                meshes.append(self.batch(pts, indices, instances))
+            if chunk in self.cache:
+                self.release(self.cache[chunk][1])
+            self.cache[chunk] = signature, meshes
+        self.batches = [(mesh[0], mesh[-1]) for chunk in (None, *groups) for mesh in self.cache[chunk][1]]
         return dict(self.stats)
 
-    def render(self, width, height, target, distance, azimuth=0, elevation=45, selected=-1, grid=False):
+    def render(
+        self,
+        width,
+        height,
+        target,
+        distance,
+        azimuth=0,
+        elevation=45,
+        selected=-1,
+        grid=False,
+        clip_above=None,
+        hide_ground=False,
+    ):
         if not self.frame or self.frame.size != (width, height):
             if self.frame:
                 for attachment in (*self.frame.color_attachments, self.frame.depth_attachment):
@@ -171,6 +238,8 @@ class Renderer:
         self.program["vp"].write(vp.T.astype("f4").tobytes())
         self.program["picked"].value = selected + 1 if selected >= 0 else -1
         self.program["grid"].value = grid
+        self.program["clip_above"].value = 1e9 if clip_above is None else clip_above
+        self.program["hide_ground"].value = hide_ground
         for vao, count in self.batches:
             vao.render(instances=count)
         return self.frame.read(components=4, alignment=1)
@@ -181,9 +250,19 @@ class Renderer:
         )
         return int.from_bytes(raw, "little", signed=True) - 1
 
-    def snapshot(self, target, distance, azimuth, elevation, grid=False, selected=-1):
+    def snapshot(
+        self,
+        target,
+        distance,
+        azimuth,
+        elevation,
+        grid=False,
+        selected=-1,
+        clip_above=None,
+        hide_ground=False,
+    ):
         w, h = 1280, 800
-        raw = self.render(w, h, target, distance, azimuth, elevation, selected, grid)
+        raw = self.render(w, h, target, distance, azimuth, elevation, selected, grid, clip_above, hide_ground)
         return Image.frombytes("RGBA", (w, h), raw, "raw", "RGBA", 0, -1).convert("RGB")
 
     def close(self):

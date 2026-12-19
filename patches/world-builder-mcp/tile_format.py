@@ -201,8 +201,8 @@ def surface_z(grid, x, y):
 def asset_record(asset, library, grid):
     if asset.asset_id not in library:
         raise ValueError(f"Unknown terrain asset {asset.asset_id}. Use search_assets.")
-    if not (0 <= asset.x <= 64 and 0 <= asset.y <= 64 and -128 <= asset.z <= 128):
-        raise ValueError("Use tile-local x/y from 0 to 64 and z from -128 to 128 m.")
+    if not (0 <= asset.x <= 64 and 0 <= asset.y <= 64 and -128 <= asset.z <= 512):
+        raise ValueError("Use tile-local x/y from 0 to 64 and z from -128 to 512 m.")
     maximum = 256 if asset.asset_id == WATER else 32
     if len(asset.scale) != 3 or not all(0 < v <= maximum for v in asset.scale):
         raise ValueError(f"Scale needs three positive factors up to {maximum}.")

@@ -19,6 +19,108 @@ from world_format import Placement, transformed
 class StudioTests(TestCase):
     setUp = test_projects.EditorTests.setUp
 
+    def test_nested_collections_survive_copy_delete_and_export(self):
+        from studio import assign_group, group_counts, members, remove_objects, transform_group
+
+        studio = Studio(self.db)
+        d = studio.create("Grouped", size=4)
+        d["assets"] = [asdict(Asset(self.asset, x, 4, 3)) for x in (3, 5, 7)]
+        assign_group(d, [1], "Rail/Seats")
+        assign_group(d, [2], "Rail/Lights")
+        studio.save(d)
+        d = studio.read(d["id"])
+        self.assertEqual(group_counts(d)["Rail"], 2)
+        transform_group(d, "Rail", dx=10, yaw=90, destination="Copy", duplicate=True)
+        self.assertEqual(members(d, "Copy"), {3, 4})
+        self.assertEqual(d["assets"][3]["x"], 16)
+        self.assertEqual(d["assets"][3]["y"], 3)
+        self.assertEqual(d["assets"][3]["yaw"], 90)
+        remove_objects(d, {0, 1})
+        self.assertEqual(members(d, "Copy/Seats"), {1})
+        transform_group(d, "Copy", destination="Station/West")
+        self.assertEqual(members(d, "Station"), {1, 2})
+        assign_group(d, [2], "")
+        self.assertEqual(members(d, "Station"), {1})
+        self.assertEqual(studio.export(studio.save(d), "Native", True)["assets"], 3)
+
+    def test_collection_move_preserves_world_height(self):
+        from studio import assign_group, transform_group
+
+        studio = Studio(self.db)
+        d = studio.create("Slopes", size=4)
+        d["assets"] = [asdict(Asset(self.asset, 4, 6, 3))]
+        d["grids"] = [dict(x=1, y=0, grid=[[5.0] * 33 for _ in range(33)])]
+        assign_group(d, [0], "Light")
+        transform_group(d, "Light", dx=64, dz=2)
+        self.assertEqual(d["assets"][0]["z"], 0)
+        self.assertEqual(Scene(studio, d).objects[0].z, 5)
+        with self.assertRaises(ValueError):
+            transform_group(d, "Light", destination="Light/Copy", duplicate=True)
+        with self.assertRaises(ValueError):
+            assign_group(d, [0], "Light//Invalid")
+        d["groups"]["Duplicate"] = [0]
+        with self.assertRaises(ValueError):
+            studio.save(d)
+
+    def test_history_keeps_revision_and_branches(self):
+        studio = Studio(self.db)
+        d = studio.create("Steps")
+        d["assets"].append(asdict(Asset(self.asset, 1, 2)))
+        studio.save(d)
+        undo = studio.restore(d["id"], d["revision"])
+        self.assertEqual(undo["assets"], [])
+        self.assertGreater(undo["revision"], d["revision"])
+        with self.assertRaises(ValueError):
+            studio.save(d)
+        redo = studio.restore(undo["id"], undo["revision"], True)
+        self.assertEqual(len(redo["assets"]), 1)
+        undo = studio.restore(redo["id"], redo["revision"])
+        studio.save(undo)
+        with self.assertRaises(ValueError):
+            studio.restore(undo["id"], undo["revision"], True)
+
+    def test_linked_collection_and_unlink(self):
+        from studio import (
+            assign_group,
+            instance_group,
+            members,
+            remove_objects,
+            transform_group,
+            unlink_group,
+        )
+
+        studio = Studio(self.db)
+        d = studio.create("Linked")
+        d["assets"] = [asdict(Asset(self.asset, 1, 4, 2))]
+        assign_group(d, [0], "Source/Light")
+        instance_group(d, "Source", "West", dx=10)
+        studio.save(d)
+        self.assertEqual(members(d, "West/Light"), {1})
+        self.assertEqual(d["assets"][1]["x"], 11)
+        with self.assertRaises(ValueError):
+            remove_objects(d, {1})
+        with self.assertRaises(ValueError):
+            instance_group(d, "West", "Loop")
+        d["assets"][0]["z"] = 16
+        transform_group(d, "West", dx=5)
+        studio.save(d)
+        self.assertEqual(d["assets"][1]["z"], 16)
+        self.assertEqual(d["assets"][1]["x"], 16)
+        self.assertEqual(studio.export(d, "Copy", True)["assets"], 2)
+        unlink_group(d, "West")
+        d["assets"][0]["z"] = 3
+        studio.save(d)
+        self.assertEqual(d["assets"][1]["z"], 16)
+
+    def test_tall_asset_height_round_trip(self):
+        tower = Asset(self.asset, 24, 31, 443.25)
+        self.path.write_bytes(compile_tile(str(uuid4()), [tower], self.db.library, terrain([])))
+        _, rows = read_tile(self.path)
+        self.assertAlmostEqual(rows[0].z, tower.z)
+        tower.z = 513
+        with self.assertRaises(ValueError):
+            compile_tile(str(uuid4()), [tower], self.db.library, terrain([]))
+
     def test_sloped_model_transform_survives_export(self):
         for roll in (4.5, -17, 90, -90):
             a = Asset(self.asset, 19, 14, 5, 87.94, (0.25, 1.36, 5.42), pitch=2.45, roll=roll)
@@ -158,6 +260,17 @@ class StudioTests(TestCase):
                 Asset("inside", 0, 0, 0),
             ]
         )
+        from intersection import collection_clearance
+
+        d = {"groups": {"Roads": [0], "Props": [1, 3, 5]}}
+        scene.objects[0].colors = {"road": "123456"}
+        hits = collection_clearance(
+            d, scene, Boxes(), "Props", "Roads", "123456", vertical_gap=4, above_only=True
+        )
+        self.assertEqual({p["a"] for p in hits["pairs"]}, {1, 5})
+        scene.objects.append(Asset("overlap", 0, 0, -0.45))
+        tops = clearance(scene, Boxes(), [5, 6], [0], matching_tops=True)
+        self.assertEqual([p["a"] for p in tops["pairs"]], [6])
         result = clearance(scene, Boxes(), [1, 2, 3, 4, 5], [0])
         self.assertEqual(result["missing"], [4])
         self.assertEqual({p["a"] for p in result["pairs"]}, {1, 5})

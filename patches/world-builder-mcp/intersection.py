@@ -84,7 +84,17 @@ def intersections(scene, models, focus=None, limit=200, tolerance=0.015):
     return dict(pairs=hits, limited=False, coverage=dict(modes))
 
 
-def clearance(scene, models, subjects, obstacles, margin=0.0, vertical_gap=0.1, limit=100):
+def clearance(
+    scene,
+    models,
+    subjects,
+    obstacles,
+    margin=0.0,
+    vertical_gap=0.1,
+    limit=100,
+    matching_tops=False,
+    above_only=False,
+):
     """Compare yaw-aligned visual envelopes, including containment and objects resting on surfaces."""
     if not 0 <= margin <= 64 or not 0 <= vertical_gap <= 64 or not 1 <= limit <= 1000:
         raise ValueError("Use distances from 0 to 64 metres and a limit from 1 to 1000.")
@@ -116,7 +126,9 @@ def clearance(scene, models, subjects, obstacles, margin=0.0, vertical_gap=0.1, 
         if (int(X - x) + 1) * (int(Y - y) + 1) > 20000:
             raise ValueError("Oversized geometry")
         boxes[i] = (center, radius, axes, pts[:, 2].min(), pts[:, 2].max())
-        cells[i] = [(u, w) for u in range(x, X + 1) for w in range(y, Y + 1)]
+        level = math.floor(boxes[i][4] / 0.01) if matching_tops else 0
+        levels = (level - 1, level, level + 1) if matching_tops else (0,)
+        cells[i] = [(u, w, h) for u in range(x, X + 1) for w in range(y, Y + 1) for h in levels]
         if i in right:
             for cell in cells[i]:
                 bins[cell].append(i)
@@ -129,6 +141,10 @@ def clearance(scene, models, subjects, obstacles, margin=0.0, vertical_gap=0.1, 
             if i == j or (j < i and j in left and i in right):
                 continue
             other, extent, basis, bottom, top = boxes[j]
+            if above_only and high <= top + 1e-5:
+                continue
+            if matching_tops and abs(high - top) > 0.002:
+                continue
             gap = max(low - top, bottom - high)
             if gap > vertical_gap + 1e-5:
                 continue
@@ -149,3 +165,34 @@ def clearance(scene, models, subjects, obstacles, margin=0.0, vertical_gap=0.1, 
                 if len(hits) >= limit:
                     return {"pairs": hits, "limited": True, "missing": missing}
     return {"pairs": hits, "limited": False, "missing": missing}
+
+
+def collection_clearance(
+    d,
+    scene,
+    models,
+    source,
+    target,
+    paint="",
+    margin=0,
+    vertical_gap=0.1,
+    limit=100,
+    matching_tops=False,
+    above_only=False,
+):
+    """Compare whole branches without paging thousands of object indices through the MCP."""
+    from studio import members
+
+    left, right = members(d, source), members(d, target)
+    if paint:
+        color = paint.lstrip("#").lower()
+        if len(color) != 6 or any(c not in "0123456789abcdef" for c in color):
+            raise ValueError("Choose a six-digit RGB paint value.")
+        right = {
+            i
+            for i in right
+            if any(value.lstrip("#")[:6].lower() == color for value in scene.objects[i].colors.values())
+        }
+        if not right:
+            raise ValueError("No objects in that collection match the paint.")
+    return clearance(scene, models, left, right, margin, vertical_gap, limit, matching_tops, above_only)
