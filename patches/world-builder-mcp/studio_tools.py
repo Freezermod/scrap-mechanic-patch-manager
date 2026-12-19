@@ -50,6 +50,7 @@ def register(tool, projects, page):
         if offset < 0 or not 1 <= limit <= 100:
             raise ValueError("Invalid page")
         rows = []
+        total = 0
         for i, a in enumerate(scene.objects):
             name = scene.db.library.get(a.asset_id, {}).get("name", "Unknown")
             if query.casefold() not in (name + " " + a.asset_id).casefold():
@@ -57,6 +58,9 @@ def register(tool, projects, page):
             if paint and paint.lstrip("#").lower() not in [
                 v.lstrip("#")[:6].lower() for v in a.colors.values()
             ]:
+                continue
+            total += 1
+            if not offset < total <= offset + limit:
                 continue
             rows.append(
                 dict(
@@ -68,8 +72,8 @@ def register(tool, projects, page):
                 )
             )
         return summary(d) | dict(
-            total=len(rows),
-            objects=rows[offset : offset + limit],
+            total=total,
+            objects=rows,
             tiles=d["tiles"],
             rises=d["rises"],
             warnings=scene.warnings,
@@ -85,6 +89,7 @@ def register(tool, projects, page):
         rises: list[Rise] | None = None,
     ) -> dict[str, Any]:
         """Apply a live edit in world metres. Remove editable indices, then append assets (z relative to terrain).
+        No world-wide object cap. Drafts hold 1,048,576 assets or 192 MiB per cell. For export stay under both 18,000 assets and 1,206,000 bytes per cell.
         Optional tiles or rises REPLACE the draft's lists. Linked tiles use southwest cell x,y and CCW
         quarter-turns. Use plan_rail_route output for railway assets. Shapes are reference-only."""
         d = studio.read(draft, revision)
@@ -202,5 +207,5 @@ def register(tool, projects, page):
         draft: str, revision: int, name: str, dry_run: bool = True, omit_references: bool = False
     ) -> dict[str, Any]:
         """Validate or export to a NEW native world. Use a unique name and dry_run=false to write.
-        Linked tiles are preserved. Omit preview-only mod blocks/parts only with explicit user agreement."""
+        Generated cells allow up to 18,000 assets and 1,206,000 uncompressed asset bytes each. Review dense_cells at 10,000+ assets per cell. Linked tiles are preserved. Omit preview-only mod blocks/parts only with explicit user agreement."""
         return studio.export(studio.read(draft, revision), name, dry_run, omit_references)

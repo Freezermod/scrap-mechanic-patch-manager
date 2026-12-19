@@ -165,6 +165,8 @@ def tile_view(grid, assets, library, meshes):
     # A model's origin selects its cell, but its mesh may extend into the next cell.
     # Keep the usual 16 m padding for small objects. Expand to a full cell for long curves.
     margin = 128
+    # Retain mesh references, not a transformed vertex list for every instance.
+    # Large Workshop builds can repeat the same mesh hundreds of thousands of times.
     shapes = {}
     tops = [a.z for a in assets]
     for i, a in enumerate(assets):
@@ -174,7 +176,7 @@ def tile_view(grid, assets, library, meshes):
             shape = [(8 * x, 8 * (64 - y)) for x, y, _ in points]
             if any(min(x, y) < -128 or max(x, y) > 640 for x, y in shape):
                 margin = 512
-            shapes[i] = (shape, mesh[1])
+            shapes[a.asset_id] = mesh
     layer = Image.new("RGBA", (512 + margin * 2, 512 + margin * 2))
     draw = ImageDraw.Draw(layer)
     # Preserve the author’s order for low paving and markings. Comparing the
@@ -186,9 +188,9 @@ def tile_view(grid, assets, library, meshes):
         x, y = margin + a.x * 8, margin + (64 - a.y) * 8
         r = max(4, min(28, 10 * a.scale[0]))
         angle = math.radians(a.yaw % 360)
-        if i in shapes:
-            points, faces = shapes[i]
-            shape = [(margin + u, margin + v) for u, v in points]
+        if a.asset_id in shapes:
+            points, faces = shapes[a.asset_id]
+            shape = [(margin + 8 * u, margin + 8 * (64 - v)) for u, v, _ in transformed(a, points)]
             paint = "#" + rgba(colors.get("Roof", color))[:6]
             for face in faces:
                 draw.polygon([shape[i] for i in face], fill=paint)

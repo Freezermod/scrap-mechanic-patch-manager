@@ -8,7 +8,7 @@ from dataclasses import asdict, replace
 from functools import lru_cache
 from pathlib import Path
 
-from tile_format import Asset, compile_tile, surface_z, terrain
+from tile_format import DENSE_CELL, Asset, compile_tile, surface_z, terrain
 from world_format import Placement, compile_world, footprint, transformed
 
 # Measured in metres from the unscaled collision meshes of Terrain Assets by Lord Pain.
@@ -151,8 +151,8 @@ def landscape(
     db, name, size, assets, rises, stock, dry_run, follow_ground=(), *, grids=None, native_base=None
 ):
     """Validate a new world, then stage native projects before publishing any of them."""
-    if size not in (4, 8, 16, 20, 32) or len(rises) > 128 or len(assets) > 32768:
-        raise ValueError("Use size 4, 8, 16, 20 or 32 with at most 128 rises and 32768 assets.")
+    if size not in (4, 8, 16, 20, 32) or len(rises) > 128:
+        raise ValueError("Use size 4, 8, 16, 20 or 32 with at most 128 rises.")
     world = db.new(name, "World")
     world["size"] = size
     from projects import add_grid, merge_native
@@ -223,8 +223,6 @@ def landscape(
                     uneven.append(i)
         by_cell[x, y].append(replace(a, x=a.x - x * 64, y=a.y - y * 64))
     keys = sorted(by_cell.keys() | surfaces.keys() | grids.keys())
-    if len(keys) > 128:
-        raise ValueError("Use at most 128 generated cells. Fill the outskirts with stock placements.")
     tiles = {}
     placements = list(stock)
     catalog = db.stock.copy()
@@ -248,6 +246,11 @@ def landscape(
         merge_native(layout, native_base)
     summary = {
         "generated_tiles": len(keys),
+        "dense_cells": [
+            {"x": x, "y": y, "assets": len(by_cell[x, y])}
+            for x, y in keys
+            if len(by_cell[x, y]) >= DENSE_CELL
+        ],
         "fitted_assets": len(fit),
         "rails_on_uneven_ground": uneven,
         "assets": len(assets),

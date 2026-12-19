@@ -9,6 +9,14 @@ from uuid import UUID
 
 from lz4.block import compress
 
+# Studio resource guards. The native v13 counts are unsigned 32-bit values.
+MAX_CELL_ASSETS = 1_048_576
+MAX_ASSET_BYTES = 192 * 1024**2
+DENSE_CELL = 10_000
+# Conservative World Builder envelope from 0.7.3.776 load/save tests.
+# 18,000 rocks (67 bytes each) loaded cleanly. 20,000 lost assets.
+MAX_EXPORT_ASSETS = 18_000
+MAX_EXPORT_BYTES = 1_206_000
 WATER = "990cce84-a683-4ea6-83cc-d0aee5e71e15"
 
 
@@ -239,10 +247,28 @@ def asset_record(asset, library, grid):
     return record + b"\0"
 
 
+def check_cell_size(count, size):
+    if count > MAX_CELL_ASSETS or size > MAX_ASSET_BYTES:
+        raise ValueError(
+            f"Studio cell budget exceeded ({count:,} assets, {size:,} bytes). "
+            f"Spread objects across cells. Limits are {MAX_CELL_ASSETS:,} assets and "
+            f"{MAX_ASSET_BYTES:,} uncompressed asset bytes per generated cell."
+        )
+
+
+def check_export_size(count, size):
+    if count > MAX_EXPORT_ASSETS or size > MAX_EXPORT_BYTES:
+        detail = f"{count:,} assets" if count > MAX_EXPORT_ASSETS else f"over {MAX_EXPORT_BYTES:,} asset bytes"
+        raise ValueError(
+            f"World Builder compatibility limit exceeded ({detail}). "
+            f"Spread objects across cells before exporting. Each generated cell allows "
+            f"{MAX_EXPORT_ASSETS:,} assets and {MAX_EXPORT_BYTES:,} uncompressed asset bytes."
+        )
+
+
 def compile_tile(tile_uuid, assets, library, grid):
     """Write a v13 header, one cell directory and raw LZ4 blocks like TileEditor.exe."""
-    if len(assets) > 1024:
-        raise ValueError("Use at most 1024 assets per tile.")
+    check_export_size(len(assets), 0)
     start = 60 + 388
     buf = bytearray(start)
 
@@ -263,14 +289,19 @@ def compile_tile(tile_uuid, assets, library, grid):
     struct.pack_into("<3I", buf, 132, *block(b"\0" + b"\xff" * 16384))
     if assets:
         # Four asset groups, each with count, position, packed and raw sizes.
-        rows = [asset_record(a, library, grid) for a in assets]
-        records = b"".join(rows)
-        # v13 nodes share a tag dictionary. The native surface is the top face of
-        # a unit cube, so its ten transform floats also describe the trigger box.
-        water = [row[:40] + b"\x01\x00" + bytes(4) for a, row in zip(assets, rows) if a.water]
-        if water:
-            nodes = b"\x01\x05WATER" + b"".join(water)
-            struct.pack_into("<4I", buf, 60 + 164, len(water), *block(nodes))
+        records = bytearray()
+        nodes = bytearray(b"\x01\x05WATER")
+        water_count = 0
+        for a in assets:
+            row = asset_record(a, library, grid)
+            check_export_size(len(assets), len(records) + len(row))
+            records.extend(row)
+            if a.water:
+                # The surface transform also describes its WATER trigger box.
+                nodes.extend(row[:40] + b"\x01\x00" + bytes(4))
+                water_count += 1
+        if water_count:
+            struct.pack_into("<4I", buf, 60 + 164, water_count, *block(nodes))
         for i, value in enumerate((len(assets), *block(records))):
             struct.pack_into("<I", buf, 144 + 2 * 4 + i * 16, value)
     struct.pack_into(

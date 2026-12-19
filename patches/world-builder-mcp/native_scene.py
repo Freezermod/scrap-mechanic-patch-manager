@@ -8,7 +8,7 @@ from uuid import UUID
 import numpy as np
 from lz4.block import decompress, LZ4BlockError
 
-from tile_format import Asset
+from tile_format import MAX_ASSET_BYTES, MAX_CELL_ASSETS, Asset
 
 
 def installed_tiles(game, user):
@@ -73,8 +73,8 @@ def read_tile(path):
     ):
         raise ValueError(f"Unsupported tile layout v{version} ({stride})")
 
-    def block(pos, packed, raw):
-        if not (base + n * n * stride <= pos < pos + packed <= len(data) and 0 < raw <= 16 * 1024**2):
+    def block(pos, packed, raw, limit=16 * 1024**2):
+        if not (base + n * n * stride <= pos < pos + packed <= len(data) and 0 < raw <= limit):
             raise ValueError("Invalid tile block range")
         try:
             out = decompress(data[pos : pos + packed], raw)
@@ -98,9 +98,9 @@ def read_tile(path):
             count, pos, packed, raw = struct.unpack_from("<13I", data, start + 84 + 4 * group)[::4]
             if not count:
                 continue
-            if count > 16384 or len(objects) + count > 200000:
+            if count > raw // 57 or len(objects) + count > MAX_CELL_ASSETS:
                 raise ValueError("Tile asset limit exceeded")
-            buf = block(pos, packed, raw)
+            buf = block(pos, packed, raw, MAX_ASSET_BYTES)
             i = 0
             try:
                 for _ in range(count):

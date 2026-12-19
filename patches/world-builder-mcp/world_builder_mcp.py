@@ -93,6 +93,7 @@ def make_server(game, user):
         """Create a 64 m square grass tile. Use search_assets IDs. Coordinates x/y are 0–64 m
         from the southwest corner. z is an offset above terrain. yaw, pitch and roll are degrees.
         Scale is [x,y,z] in editor units. Colors map paint slots to RGB or RGBA hex.
+        Studio exports up to 18,000 assets or 1,206,000 uncompressed asset bytes per cell, whichever comes first.
         Optional hills have x, y, radius and signed height in metres. Empty assets are allowed.
         The returned id is a tile_id for world placement. Restart editors to see file changes.
         """
@@ -114,7 +115,7 @@ def make_server(game, user):
 
     @tool
     def create_world(name: str, placements: list[Placement], size: int = 16) -> dict[str, Any]:
-        """Create a World Builder map, size 4, 8, 16 or 32. Use MCP or stock tile IDs.
+        """Create a World Builder map, size 4, 8, 16, 20 or 32. Use MCP or stock tile IDs.
         x/y anchor the southwest cell, from -size/2 to size/2-1. Rotation is 0–3 CCW quarter turns.
         Empty cells are grass. Open preview in a browser for live edits. Restart World Builder for 3D.
         """
@@ -166,10 +167,10 @@ def make_server(game, user):
         follow_ground: list[int] | None = None,
     ) -> dict[str, Any]:
         """Build a NEW world from world-space assets, smooth hills and optional stock placements.
-        Size 4/8/16/32 cells. Coordinates in metres from map centre, z relative to ground.
+        Size 4/8/16/20/32 cells. Coordinates in metres from map centre, z relative to ground.
         Each rise has x,y,radius,height and optional flat_radius for a plateau. Stock placements
         use cell coordinates. follow_ground fits zero-based indices of upright OBJ path pieces
-        to slopes. Check rails_on_uneven_ground for possible clearance issues. Generates up to 128 tiles. Validates only unless dry_run=false.
+        to slopes. Check rails_on_uneven_ground for possible clearance issues. All cells can be generated with up to 18,000 assets and 1,206,000 uncompressed asset bytes each. Review dense_cells at 10,000+ assets per cell. Validates only unless dry_run=false.
         """
         return landscape(projects, name, size, assets, rises or [], stock or [], dry_run, follow_ground or [])
 

@@ -17,7 +17,7 @@ from filelock import FileLock, Timeout
 from patch_manager_config import config_path
 from patch_sources import REPOSITORY, fetch, version_key
 
-VERSION = "1.5.0"
+VERSION = "1.5.1"
 FILENAME = "Scrap-Mechanic-Patch-Manager-x86_64.AppImage"
 LATEST = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
 MAX_SIZE = 512 * 1024 * 1024

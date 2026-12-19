@@ -1,4 +1,4 @@
-# World Builder MCP 0.2.0 preview
+# World Builder MCP 0.2.1 preview
 
 This local stdio server combines Tile Editor and World Builder tools. It writes native projects for Scrap Mechanic 0.7.3.776. You can build a map without launching either editor. The existing Scrap Mechanics MCP, its bridge part and its world mod are independent.
 
@@ -34,10 +34,10 @@ Choose **Open live plan…** in Patch Manager or open the returned preview link.
 | `inspect_project` | Read the terrain, asset list or world placements before editing. |
 | `create_tile` | Supply a name, assets and optional hills. Returns the tile ID. |
 | `edit_tile` | Remove zero-based indices, add assets or replace the hill list. All uses share the tile. |
-| `create_world` | Supply a name, placements and a side length of 4, 8, 16 or 32 cells. |
+| `create_world` | Supply a name, placements and a side length of 4, 8, 16, 20 or 32 cells. |
 | `edit_world` | Set, rotate or replace a tile at an anchor. An empty `tile_id` clears the tile at its anchor. |
 
-For `create_tile` and `edit_tile`, asset coordinates are in metres, from 0 to 64 along each axis starting at the southwest corner. Height `z` is relative to the sampled ground. Angles are in degrees. Scale is a three-element list, with 1 for normal size. Colors map slot names to RGB or RGBA hex. Hills use `x`, `y`, `radius` and signed `height` in metres. Local hills leave the tile edge at its base elevation. A tile supports up to 1,024 assets and 128 hills.
+For `create_tile` and `edit_tile`, asset coordinates are in metres, from 0 to 64 along each axis starting at the southwest corner. Height `z` is relative to the sampled ground. Angles are in degrees. Scale is a three-element list, with 1 for normal size. Colors map slot names to RGB or RGBA hex. Hills use `x`, `y`, `radius` and signed `height` in metres. Local hills leave the tile edge at its base elevation. A generated tile supports up to 18,000 assets, 1,206,000 uncompressed asset bytes and 128 local hills. Studio drafts can hold more objects while you arrange them.
 
 World placements take `tile_id`, integer `x` and `y`, and `rotation` in counterclockwise quarter turns from 0 to 3. Anchor the southwest cell of each tile. A 4 × 4 world runs from -2 through 1 on both axes. Each cell is 64 m. Empty cells are grass. Each batch must fit within the map with no overlapping tile footprints.
 
@@ -49,7 +49,7 @@ Each entry in `rises` takes world-space `x`, `y`, `radius`, signed `height` and 
 
 For a railway, start with `plan_rail_route`. Headings are degrees counterclockwise from east. Each number gives a length in metres. Each `"left"` or `"right"` gives a wide 45° curve. For example, use `[32,"left","left",32,"left","left",32,"left","left",32,"left","left"]` with `closed=true`. The planner checks position and heading, and compares rail-top vertices at the joins when it recognises the installed meshes. A null `max_join_gap_m` means this mesh check was unavailable. Pass the returned assets into `create_landscape` on level ground. Review any indices in `rails_on_uneven_ground`. This samples supported track meshes against generated terrain and cannot predict vehicle clearances or derailments.
 
-Leave `dry_run=true` to validate without writing files. To create the map, send the same inputs with `dry_run=false`. Each occupied or raised cell becomes a new tile. A batch supports 128 generated cells, 128 rises and 32,768 assets overall, subject to the per-tile limits. Use `stock` placements in cell coordinates for the remaining area. All native projects are staged before installation. Give each landscape a new name with room for a tile coordinate suffix.
+Leave `dry_run=true` to validate without writing files. To create the map, send the same inputs with `dry_run=false`. Each occupied or raised cell becomes a new tile. A batch supports all cells in the world and 128 rises. There is no separate object count limit across tiles. Inspect `dense_cells` and `busiest_cell` before exporting [large builds](STUDIO.md#large-builds-in-world-builder-mcp-021). All native projects are staged before installation. Give each landscape a new name with room for a tile coordinate suffix.
 
 ## Files and limits
 

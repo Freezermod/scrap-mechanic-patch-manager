@@ -127,14 +127,19 @@ class Renderer:
         self.batch(*ground(scene), [[1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.47, 0.63, 0.36, 0]])
         groups = defaultdict(list)
         for i, a in enumerate(scene.objects):
-            groups[a.asset_id].append((i, a, matrix(a).ravel().tolist()))
+            groups[a.asset_id].append(i)
         for uid, rows in groups.items():
             parts, mode = models.parts(uid, collision)
             self.stats[mode] += len(rows)
             defaults = scene.db.library.get(uid, {}).get("colors", {})
+            # One packed instance buffer per model, reused across its materials.
+            instances = np.empty((len(rows), 16), dtype="f4")
+            for j, index in enumerate(rows):
+                instances[j, :12] = matrix(scene.objects[index]).ravel()
+                instances[j, 15] = index + 1
             for pts, indices, key in parts:
-                instances = []
-                for index, a, transform in rows:
+                for j, index in enumerate(rows):
+                    a = scene.objects[index]
                     code = a.colors.get(
                         key, defaults.get(key, "448998" if uid == WATER else "b2b5ae")
                     ).lstrip("#")
@@ -145,7 +150,7 @@ class Renderer:
                     if index in issues:
                         code = "ff3735"
                     rgb = [v / 255 for v in bytes.fromhex(code[:6])]
-                    instances.append(transform + rgb + [index + 1])
+                    instances[j, 12:15] = rgb
                 self.batch(pts, indices, instances)
         return dict(self.stats)
 

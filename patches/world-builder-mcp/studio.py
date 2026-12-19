@@ -17,8 +17,8 @@ from native_scene import (
     read_tile,
     rotate,
 )
-from projects import add_grid, atomic_write, encoded, safe_name
-from tile_format import WATER, Asset, Hill, Rise, asset_record, surface_z, terrain
+from projects import add_grid, atomic_write, safe_name
+from tile_format import WATER, Asset, Hill, Rise, asset_record, check_cell_size, surface_z, terrain
 from workshop import parts
 from world_format import Placement, compile_world
 
@@ -182,8 +182,6 @@ class Studio:
             scene = Scene(self, d)
             if scene.warnings:
                 raise ValueError(scene.warnings[0])
-            if len(scene.grids) > 128:
-                raise ValueError("Too many cells to extract. Import as linked instead.")
             d["tiles"] = []
             d["grids"] = [dict(x=x, y=y, grid=grid.tolist()) for (x, y), grid in scene.grids.items()]
             for a in scene.objects:
@@ -195,8 +193,8 @@ class Studio:
     def save(self, d):
         if d["size"] not in (4, 8, 16, 20, 32):
             raise ValueError("Choose 4, 8, 16, 20 or 32 cells.")
-        if len(d["assets"]) > 32768 or len(d["rises"]) > 128:
-            raise ValueError("Draft exceeds export limits")
+        if len(d["rises"]) > 128:
+            raise ValueError("Use at most 128 terrain rises.")
         if d["revision"]:
             self.read(d["id"], d["revision"])
         missing = {p["tile_id"] for p in d["tiles"]} - self.tiles.keys()
@@ -209,6 +207,7 @@ class Studio:
             raise ValueError("A tile overlaps the imported world.")
         grids = grids_for(d)
         generated = set(grids)
+        usage = defaultdict(lambda: (0, 0))
         for row in d["assets"]:
             a = Asset(**row)
             x, y = math.floor(a.x / 64), math.floor(a.y / 64)
@@ -222,12 +221,19 @@ class Studio:
                 asset_record(replace(local, asset_id=entry["shape_id"]), {entry["shape_id"]: entry}, FLAT)
             else:
                 generated.add((x, y))
-                asset_record(local, self.db.library, grids.get((x, y), FLAT))
+                record = asset_record(local, self.db.library, grids.get((x, y), FLAT))
+                count, size = usage[x, y]
+                usage[x, y] = count + 1, size + len(record)
+                try:
+                    check_cell_size(*usage[x, y])
+                except ValueError as exc:
+                    raise ValueError(f"Cell ({x}, {y}) — {exc}") from exc
         if conflict := generated & (base | occupied):
             raise ValueError(f"Cell {min(conflict)} contains a linked tile. Move the object or tile first.")
         self.folder.mkdir(parents=True, exist_ok=True)
         d["revision"] += 1
-        atomic_write(self.path(d["id"]), encoded(d))
+        # Compact JSON avoids building millions of indentation fragments for large drafts.
+        atomic_write(self.path(d["id"]), json.dumps(d, separators=(",", ":"), allow_nan=False).encode())
         return d
 
     def export(self, d, name, dry=True, omit_references=False):

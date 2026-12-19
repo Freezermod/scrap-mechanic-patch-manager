@@ -539,10 +539,16 @@ class Window(QMainWindow):
         with self.lock:
             d = self.studio.read(self.draft["id"], self.draft["revision"])
             result = self.studio.export(d, name, False, bool(refs))
+        density = ""
+        if result["dense_cells"]:
+            density = (
+                f" {len(result['dense_cells'])} cells contain 10,000 or more assets. "
+                f"The busiest has {result['busiest_cell']:,}. Check performance in game."
+            )
         QMessageBox.information(
             self,
             "World exported",
-            f"Created {name} with {result['generated_tiles']} generated tiles. Restart World Builder to load it.",
+            f"Created {name} with {result['generated_tiles']} generated tiles.{density} Restart World Builder to load it.",
         )
 
     def closeEvent(self, event):

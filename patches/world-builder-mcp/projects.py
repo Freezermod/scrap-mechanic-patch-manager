@@ -164,7 +164,9 @@ class Projects:
         p["revision"] += 1
         outputs = {child(folder, name): data for name, data in files.items()}
         outputs.update({child(directory, name): data for name, data in views.items()})
-        outputs[child(directory, "project.json")] = encoded(p)
+        outputs[child(directory, "project.json")] = json.dumps(
+            p, separators=(",", ":"), allow_nan=False
+        ).encode()
         write_set(outputs)
         return self.summary(p)
 

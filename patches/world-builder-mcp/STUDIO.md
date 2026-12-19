@@ -16,7 +16,17 @@ uv run --project patches/world-builder-mcp python Patch-Manager/patch_manager.py
 
 **Tiles** lists game, Survival, local Tile Editor and installed Workshop tiles. Import as a draft, link a tile at the camera target's cell, or **Extract editable copy**. Linked tiles occupy their original footprint. Add generated terrain and assets in vacant cells. Extraction copies just the heights and recognized terrain assets into editable cells, omitting other tile data. Use linked tiles to preserve original content. The reader supports tile layouts 5, 6, 9, 11, 12, 13 and 15, and square v1/v2 worlds with 4, 8, 16, 20 or 32 cells per side.
 
-Studio saves JSON drafts under `User_<ID>/.world-builder-mcp/studio/<id>.smworld`. Keep a backup of this folder. Drafts reference installed models and tiles by ID. Keep their packs installed. Changes save automatically without undo. **Export world** requires a new name and generates native files only when requested. Up to 128 generated cells and 1,024 assets per generated tile are supported. Linked cells do not count toward that generation limit. Restart the game's World Builder before opening the exported copy.
+Studio saves JSON drafts under `User_<ID>/.world-builder-mcp/studio/<id>.smworld`. Keep a backup of this folder. Drafts reference installed models and tiles by ID. Keep their packs installed. Changes save automatically without undo. **Export world** requires a new name and generates native files only when requested. Restart the game's World Builder before opening the exported copy.
+
+## Large builds in World Builder MCP 0.2.1
+
+Studio no longer imposes a world-wide object count. Every cell of a 32 × 32 world can be generated, including all 1,024 cells in a single export. An object's pivot determines its cell. A draft can hold up to 1,048,576 editable terrain assets or 192 MiB of uncompressed asset records per 64 m cell, whichever comes first.
+
+**Native exports have a smaller compatibility budget.** Each generated cell allows up to 18,000 assets and 1,206,000 uncompressed asset bytes. Paint slots increase record size, so a complex cell can reach the byte limit earlier. If validation fails, spread objects into neighboring cells or simplify repeated details. Linked native tiles stay unchanged and are outside the generated-cell checks.
+
+In isolated Scrap Mechanic 0.7.3.776 tests, World Builder loaded and saved a 32 × 32 world with 1,048,576 rocks spread across 1,024 tiles. A single cell with 18,000 rocks loaded cleanly. At 20,000 the game reported missing assets, and a million in one cell crashed World Builder. Tile Editor separately saved 100,000 in one cell. These tests establish a working range for the test asset. The exact engine maximum is unknown.
+
+Use `studio_export` with `dry_run=true` to check `busiest_cell` and `dense_cells`. Studio flags cells at 10,000 assets because the native Tile Editor displays a red 10,000+ indicator. Spread detailed structures across cells where possible. Complex models, collision meshes, overlap checks and multiple loaded cells can exhaust memory or stall the editor well below the count limit. Save backups before stress testing. A successful export does not guarantee a playable frame rate.
 
 ## Editing and inspection
 

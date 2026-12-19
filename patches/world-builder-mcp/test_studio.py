@@ -163,3 +163,90 @@ class StudioTests(TestCase):
         self.assertEqual({p["a"] for p in result["pairs"]}, {1, 5})
         self.assertEqual(clearance(scene, Boxes(), [1], [0], vertical_gap=0)["pairs"], [])
         self.assertEqual(len(clearance(scene, Boxes(), [0, 5], [0, 5])["pairs"]), 1)
+
+    def test_dense_draft_and_large_native_group(self):
+        from studio_tools import register
+        from tile_format import MAX_ASSET_BYTES, MAX_CELL_ASSETS, check_cell_size
+
+        studio = Studio(self.db)
+        d = studio.create("City")
+        obj = Asset(self.asset, -1, 0)
+        d["assets"] = [asdict(obj)] * 32769
+        studio.save(d)
+        loaded = studio.read(d["id"])
+        with self.assertRaisesRegex(ValueError, r"Cell \(-1, 0\).*compatibility limit"):
+            studio.export(loaded, "City export", False)
+        self.assertFalse((self.root / "Worlds").exists())
+        for i, row in enumerate(loaded["assets"]):
+            row["x"] += (i % 3) * 64
+        result = studio.export(loaded, "City export")
+        self.assertEqual(result["assets"], 32769)
+        self.assertEqual(result["dense_cells"], [{"x": i, "y": 0, "assets": 10923} for i in (-1, 0, 1)])
+        tools = {}
+        register(lambda f: tools.setdefault(f.__name__, f), self.db, None)
+        page = tools["studio_inspect"](d["id"], offset=32768, limit=2)
+        self.assertEqual(page["total"], 32769)
+        self.assertEqual([row["index"] for row in page["objects"]], [32768])
+
+        data = compile_tile(str(uuid4()), [Asset(self.asset, 63, 0)] * 17000, self.db.library, terrain([]))
+        path = self.root / "dense.tile"
+        path.write_bytes(data)
+        self.assertEqual(len(read_tile(path)[1]), 17000)
+        check_cell_size(MAX_CELL_ASSETS, MAX_ASSET_BYTES)
+        for count, size in [(MAX_CELL_ASSETS + 1, 0), (1, MAX_ASSET_BYTES + 1)]:
+            with self.assertRaisesRegex(ValueError, "cell budget"):
+                check_cell_size(count, size)
+
+    def test_all_world_cells_can_be_generated(self):
+        studio = Studio(self.db)
+        d = studio.create("Full", size=32)
+        d["assets"] = [
+            asdict(Asset(self.asset, x * 64, y * 64)) for x in range(-16, 16) for y in range(-16, 16)
+        ]
+        studio.save(d)
+        result = studio.export(d, "Full export")
+        self.assertEqual(result["generated_tiles"], 1024)
+        self.assertEqual(result["dense_cells"], [])
+
+    def test_million_asset_cell_round_trip(self):
+        """Opt in with SM_STUDIO_STRESS=1. Requires several GiB of free RAM."""
+        import os
+
+        if os.getenv("SM_STUDIO_STRESS") != "1":
+            self.skipTest("set SM_STUDIO_STRESS=1 for the million-object native export")
+
+        studio = Studio(self.db)
+        d = studio.create("Million")
+        template = asdict(Asset(self.asset, 0, 0))
+        d["assets"] = [
+            dict(template, x=(i % 1024 + 0.5) / 16, y=(i // 1024 + 0.5) / 16) for i in range(1_048_576)
+        ]
+        studio.save(d)
+        d["assets"].clear()
+        d = studio.read(d["id"])
+        self.assertEqual(len(d["assets"]), 1_048_576)
+        with self.assertRaisesRegex(ValueError, "compatibility limit"):
+            studio.export(d, "Million export")
+        for i, row in enumerate(d["assets"]):
+            row["x"] += (i % 8 - 4) * 64
+            row["y"] += ((i // 8) % 8 - 4) * 64
+        result = studio.export(d, "Million export", False)
+        self.assertEqual((result["generated_tiles"], result["busiest_cell"]), (64, 16384))
+        count = 0
+        for placement in self.db.read(result["id"])["placements"]:
+            path = next((self.root / "Tiles" / placement["tile_id"]).glob("*.tile"))
+            count += len(read_tile(path)[1])
+        self.assertEqual(count, 1_048_576)
+
+    def test_native_export_count_and_byte_guards(self):
+        from tile_format import MAX_EXPORT_ASSETS, MAX_EXPORT_BYTES, check_export_size
+
+        check_export_size(MAX_EXPORT_ASSETS, MAX_EXPORT_BYTES)
+        for count, size in [(MAX_EXPORT_ASSETS + 1, 0), (1, MAX_EXPORT_BYTES + 1)]:
+            with self.assertRaisesRegex(ValueError, "compatibility limit"):
+                check_export_size(count, size)
+        # Each oak has a paint slot, so the byte limit is reached first.
+        with self.assertRaisesRegex(ValueError, "compatibility limit"):
+            compile_tile(
+                str(uuid4()), [Asset(self.asset, 1, 2)] * MAX_EXPORT_ASSETS, self.db.library, terrain([])
+            )

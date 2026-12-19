@@ -42,7 +42,7 @@ DOWNLOADABLE = {
         ("game",), "water_performance.py",
     ),
 }
-LOCAL_VERSIONS = {"world-builder-mcp": "0.2.0"}
+LOCAL_VERSIONS = {"world-builder-mcp": "0.2.1"}
 if (PROJECT / "patches/bullet-experiments/runtime/BulletExperiments.dll").is_file():
     BUNDLED["bullet-experiments"] = (
         "Bullet Experiments",
