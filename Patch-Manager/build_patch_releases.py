@@ -39,6 +39,7 @@ OPTIONAL = {
 RELEASES = {**BUNDLED, **DOWNLOADABLE, **OPTIONAL}
 
 PAYLOADS = {
+    "quiet-local-maps": ("quiet_local_maps.py", "runtime/QuietLocalMaps.dll"),
     "world-builder-mcp": ("world_builder_mcp.py", "projects.py", "tile_format.py", "world_format.py", "landscape.py",
                           "studio.py", "studio_tools.py", "models.py", "native_scene.py", "intersection.py",
                           "workshop.py", "viewport.py", "desktop.py"),

@@ -21,6 +21,7 @@ Patch Manager 1.3.0 and later automatically discover patches from the [official 
 - [Experimental Renderer Performance and visibility tests](patches/renderer-performance/README.md)
 - [Scrap Mechanics MCP setup](patches/scrap-mechanics-mcp/README.md)
 - [World Builder MCP and Tile Editor tools](patches/world-builder-mcp/README.md)
+- [Quiet Local Maps](patches/quiet-local-maps/README.md)
 - [Slim Connect Tool](patches/slim-connect-tool/README.md)
 - [Water Performance preview](patches/water-performance/README.md)
 

@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "id": "quiet-local-maps",
+  "name": "Quiet Local Maps",
+  "description": "Skip unpublished world and tile popups. Friends still need the content. Requires SM-DLL-Injector 1.8 and game 0.7.3.776.",
+  "version": "0.1.0",
+  "entry_point": "quiet_local_maps.py",
+  "paths": [
+    "game"
+  ],
+  "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/quiet-local-maps-v0.1.0/quiet-local-maps-0.1.0.zip",
+  "sha256": "a9d7fa66673d101f9ca4417d3d0723ac1a223917c82a91a002b6904f91ff3570"
+}

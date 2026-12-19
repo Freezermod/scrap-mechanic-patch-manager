@@ -9,3 +9,4 @@ __pycache__/
 /patches/larger-block-selection/runtime/LargerBlockSelection.dll
 /patches/bullet-experiments/runtime/BulletExperiments.dll
 /patches/water-performance/runtime/WaterFirstQuery.dll
+/patches/quiet-local-maps/runtime/QuietLocalMaps.dll
