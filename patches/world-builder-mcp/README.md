@@ -1,6 +1,10 @@
-# World Builder MCP 0.1.0 preview
+# World Builder MCP 0.2.0 preview
 
 This local stdio server combines Tile Editor and World Builder tools. It writes native projects for Scrap Mechanic 0.7.3.776. You can build a map without launching either editor. The existing Scrap Mechanics MCP, its bridge part and its world mod are independent.
+
+## World Studio
+
+See the [desktop and agent guide](STUDIO.md) for interactive 3D previews, native world and tile imports, Workshop models and draft export. Use Patch Manager 1.5.0 or later for the desktop editor and Studio tools.
 
 ## Start in Patch Manager
 

@@ -4,6 +4,8 @@ The Linux x86-64 AppImage bundles Patch Manager, two local MCP servers and optio
 
 Starting with 1.4.0, the AppImage checks for stable manager releases at launch. Choose **Update and restart** to install a verified update at the same path and keep a backup. Older versions need a [one-time manual upgrade](Patch-Manager/README.md#updating-the-appimage).
 
+Patch Manager 1.5.0 includes [World Studio](patches/world-builder-mcp/STUDIO.md). Enable World Builder MCP and click **Open World Studio** to preview live edits, import tiles and export native worlds.
+
 Use **Copy setup → Codex** or **Copy setup → Claude Code** in Patch Manager 1.4.0 or later to connect the in-game creation bridge, the World Builder tools, or both. Run each copied command in a terminal, then restart the client.
 
 Patch Manager 1.3.0 and later automatically discover patches from the [official catalog](catalog.json). Use **Refresh** to discover additions or **Check updates** to also check versions. See [patch catalogs](Patch-Manager/README.md#patch-catalogs) to follow another publisher.

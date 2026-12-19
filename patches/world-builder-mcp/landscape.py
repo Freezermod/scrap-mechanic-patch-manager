@@ -147,12 +147,19 @@ def fit_to_ground(a, mesh, ground, envelope):
     )
 
 
-def landscape(db, name, size, assets, rises, stock, dry_run, follow_ground=()):
+def landscape(
+    db, name, size, assets, rises, stock, dry_run, follow_ground=(), *, grids=None, native_base=None
+):
     """Validate a new world, then stage native projects before publishing any of them."""
-    if size not in (4, 8, 16, 32) or len(rises) > 128 or len(assets) > 32768:
-        raise ValueError("Use size 4, 8, 16 or 32 with at most 128 rises and 32768 assets.")
+    if size not in (4, 8, 16, 20, 32) or len(rises) > 128 or len(assets) > 32768:
+        raise ValueError("Use size 4, 8, 16, 20 or 32 with at most 128 rises and 32768 assets.")
     world = db.new(name, "World")
     world["size"] = size
+    from projects import add_grid, merge_native
+
+    if native_base:
+        world["native_base"] = native_base
+    grids = grids or {}
     edge = size * 32
     by_cell = defaultdict(list)
     surfaces = defaultdict(list)
@@ -174,7 +181,8 @@ def landscape(db, name, size, assets, rises, stock, dry_run, follow_ground=()):
 
     @lru_cache(maxsize=128)
     def grid(x, y):
-        return terrain([], surfaces.get((x, y), ()))
+        points = terrain([], surfaces.get((x, y), ()))
+        return add_grid(points, grids[x, y]) if (x, y) in grids else points
 
     def ground(x, y):
         return surface_z(grid(math.floor(x / 64), math.floor(y / 64)), x % 64, y % 64)
@@ -214,7 +222,7 @@ def landscape(db, name, size, assets, rises, stock, dry_run, follow_ground=()):
                 if any(abs(ground(u, v) - base) > 0.01 for u, v, _ in transformed(a, mesh[0])):
                     uneven.append(i)
         by_cell[x, y].append(replace(a, x=a.x - x * 64, y=a.y - y * 64))
-    keys = sorted(by_cell.keys() | surfaces.keys())
+    keys = sorted(by_cell.keys() | surfaces.keys() | grids.keys())
     if len(keys) > 128:
         raise ValueError("Use at most 128 generated cells. Fill the outskirts with stock placements.")
     tiles = {}
@@ -226,6 +234,8 @@ def landscape(db, name, size, assets, rises, stock, dry_run, follow_ground=()):
         tile = db.new(f"{name} ({x},{y})", "Tile")
         uid = tile["id"]
         tile["rises"] = [asdict(r) for r in surfaces[x, y]]
+        if (x, y) in grids:
+            tile["base_grid"] = grids[x, y]
         tiles[x, y] = tile
         catalog[uid] = {"name": tile["name"], "path": "", "size": 1}
         placements.append(Placement(uid, x, y))
@@ -233,7 +243,9 @@ def landscape(db, name, size, assets, rises, stock, dry_run, follow_ground=()):
             compile_tile(uid, by_cell[x, y], db.library, grid(x, y))
         except ValueError as e:
             raise ValueError(f"Cell ({x}, {y}) — {e}") from e
-    compile_world(size, placements, catalog)
+    layout = compile_world(size, placements, catalog)
+    if native_base:
+        merge_native(layout, native_base)
     summary = {
         "generated_tiles": len(keys),
         "fitted_assets": len(fit),

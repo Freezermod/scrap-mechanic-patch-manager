@@ -275,7 +275,7 @@ def launch_world_mcp(arguments):
     parser = argparse.ArgumentParser(description="Serve Tile Editor and World Builder tools")
     parser.add_argument("--game", type=Path)
     parser.add_argument("--user-data", type=Path)
-    parser.add_argument("action", choices=("serve",), default="serve", nargs="?")
+    parser.add_argument("action", choices=("serve", "studio"), default="serve", nargs="?")
     args = parser.parse_args(arguments)
     settings = Settings.read(config_path())
     if not (args.game or settings.game) or not (args.user_data or settings.user_data):
@@ -283,7 +283,7 @@ def launch_world_mcp(arguments):
     game = Path(args.game or settings.game).expanduser().resolve()
     user = Path(args.user_data or settings.user_data).expanduser().resolve()
     script = selected_entry(WORLD_MCP, installed_package(WORLD_MCP, game, user))
-    os.execv(sys.executable, [sys.executable, str(script), "--game", str(game), "--user-data", str(user), "serve"])
+    os.execv(sys.executable, [sys.executable, str(script), "--game", str(game), "--user-data", str(user), args.action])
 
 
 def main():

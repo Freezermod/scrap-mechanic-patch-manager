@@ -28,6 +28,15 @@ from world_format import (
 )
 
 
+def add_grid(grid, base):
+    if len(base) != 33 or any(len(row) != 33 for row in base):
+        raise ValueError("Expected a 33 by 33 height field")
+    result = [[a + b for a, b in zip(x, y)] for x, y in zip(grid, base)]
+    if not all(-64 <= v <= 64 for row in result for v in row):
+        raise ValueError("Terrain exceeds ±64 m")
+    return result
+
+
 def encoded(data):
     return json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False).encode()
 
@@ -82,6 +91,7 @@ def digest(data):
 
 class Projects:
     def __init__(self, game, user):
+        self.game = game
         self.user = user
         self.root = child(user, ".world-builder-mcp")
         self.library = asset_library(game)
@@ -161,6 +171,8 @@ class Projects:
     def save_tile(self, p, assets, hills):
         key = p.setdefault("tile_uuid", str(uuid4()))
         grid = terrain(hills, [Rise(**r) for r in p.get("rises", [])])
+        if "base_grid" in p:
+            grid = add_grid(grid, p["base_grid"])
         data = compile_tile(key, assets, self.library, grid)
         image, overhang = tile_view(grid, assets, self.library, self.meshes)
         p.update(assets=[asdict(a) for a in assets], hills=[asdict(h) for h in hills])
@@ -201,6 +213,10 @@ class Projects:
         """Rebuild shared planning images only, leaving native projects and revisions intact."""
         world = self.read(uid, "World")
         tiles = self.stock.copy()
+        if any(v["tile_id"].startswith("linked:") for v in world.get("placements", [])):
+            from native_scene import installed_tiles
+
+            tiles.update(installed_tiles(self.game, self.user))
         placements = [Placement(**v) for v in world["placements"]]
         outputs = {}
         for item in placements:
@@ -211,6 +227,8 @@ class Projects:
             if key != tile["id"]:
                 raise ValueError("Use canonical tile IDs.")
             grid = terrain([Hill(**h) for h in tile["hills"]], [Rise(**r) for r in tile.get("rises", [])])
+            if "base_grid" in tile:
+                grid = add_grid(grid, tile["base_grid"])
             assets = [Asset(**a) for a in tile["assets"]]
             if any(a.asset_id not in self.library for a in assets):
                 raise ValueError(f"Missing assets for {tile['name']}. Check installed packs.")
@@ -238,6 +256,10 @@ class Projects:
                 raise ValueError(f"No tile anchored at {key}.")
         values = list(placements.values())
         tiles = self.stock.copy()
+        if any(v.tile_id.startswith("linked:") for v in values):
+            from native_scene import installed_tiles
+
+            tiles.update(installed_tiles(self.game, self.user))
         for item in values:
             uid = item.tile_id
             if uid not in tiles:
@@ -252,8 +274,11 @@ class Projects:
                 }
         size = p["size"]
         data = compile_world(size, values, tiles)
+        if p.get("native_base"):
+            data = merge_native(data, p["native_base"])
         dependencies = [
-            {"localId": d["contentId"], "fileId": 0, "name": d["name"]} for d in data["dependencies"]
+            {"localId": d["contentId"], "fileId": d.get("steamFileId", 0), "name": d["name"]}
+            for d in data["dependencies"]
         ]
         name = p["name"]
         info = {
@@ -274,3 +299,16 @@ class Projects:
             },
             {"preview.html": preview(name, size, values, tiles)},
         )
+
+
+def merge_native(data, base):
+    """Keep original cells, including partial multi-cell tiles and v2 metadata."""
+    occupied = {(v["x"], v["y"]): v for v in base["cellData"] if v["path"]}
+    for cell in data["cellData"]:
+        key = cell["x"], cell["y"]
+        if key in occupied:
+            if cell["path"]:
+                raise ValueError(f"Cell {key} already belongs to the imported world")
+            cell.update(occupied[key])
+    deps = {d["contentId"]: d for d in (base.get("dependencies") or []) + data["dependencies"]}
+    return dict(base, cellData=data["cellData"], dependencies=list(deps.values()))

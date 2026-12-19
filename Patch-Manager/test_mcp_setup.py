@@ -34,6 +34,7 @@ class SetupTests(unittest.TestCase):
             menu = next(b.menu() for b in buttons if b.text() == "Copy setup")
             self.assertEqual([a.text() for a in menu.actions()], ["Codex", "Claude Code"])
             self.assertEqual(any(b.text() == "Open live plan…" for b in buttons), server == WORLD_MCP)
+            self.assertEqual(any(b.text() == "Open World Studio" for b in buttons), server == WORLD_MCP)
             for appimage in ("", image):
                 os.environ["APPIMAGE"] = appimage
                 for action in menu.actions():
@@ -56,3 +57,32 @@ class SetupTests(unittest.TestCase):
                 launch_mcp(args)
                 installed.assert_called_with(MCP, None, Path(expected).resolve())
                 self.assertEqual(execute.call_args.args[1][-3:], ["--user-data", expected, "serve"])
+
+    def test_toggling_does_not_scroll_to_another_patch(self):
+        from PySide6.QtWidgets import QScrollArea
+
+        Settings(game="/tmp/Game", user_data="/tmp/User").write(self.settings)
+        with patch("patch_manager_gui.QTimer.singleShot"):
+            window = PatchManagerWindow(self.settings)
+        self.addCleanup(window.close)
+        window.results = {key: dict(enabled=False, version="1.0.0") for key in window.rows}
+        window.render()
+        window.show()
+        self.app.processEvents()
+        scroll = window.findChild(QScrollArea)
+        bar = scroll.verticalScrollBar()
+        self.assertGreater(bar.maximum(), 0)
+        with patch.object(window.process, "start"):
+            for key, row in window.rows.items():
+                button = row.button
+                scroll.ensureWidgetVisible(button)
+                button.setFocus()
+                self.app.processEvents()
+                before = bar.value()
+                button.click()
+                self.app.processEvents()
+                during = bar.value()
+                window.results[key]["enabled"] = True
+                window.complete()
+                self.app.processEvents()
+                self.assertEqual((during, bar.value()), (before, before), key)

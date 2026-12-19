@@ -9,6 +9,8 @@ from uuid import UUID
 
 from lz4.block import compress
 
+WATER = "990cce84-a683-4ea6-83cc-d0aee5e71e15"
+
 
 @dataclass
 class Asset:
@@ -21,6 +23,7 @@ class Asset:
     colors: dict[str, str] = field(default_factory=dict)
     pitch: float = 0
     roll: float = 0
+    water: bool = False
 
 
 @dataclass
@@ -56,7 +59,7 @@ def default_color(value):
     return rgba(color.rstrip("s").strip() or "ffffff")
 
 
-def asset_library(game):
+def asset_library(game, models=None):
     roots = {"$GAME_DATA": game / "Data", "$SURVIVAL_DATA": game / "Survival"}
     assets = {}
     for root in roots.values():
@@ -75,6 +78,8 @@ def asset_library(game):
                     continue
                 colors = {k: default_color(v) for k, v in item.get("defaultColors", {}).items()}
                 uid = str(UUID(item["uuid"]))
+                if models is not None:
+                    models[uid] = (item, None)
                 assets[uid] = {
                     "asset_id": uid,
                     "name": item["name"],
@@ -95,7 +100,7 @@ def mod_path(folder, reference):
     return path
 
 
-def workshop_assets(user, library):
+def workshop_assets(user, library, models=None):
     """Index installed terrain packs. Never let a mod shadow a stock UUID."""
     meshes = {}
     for description in sorted((user / "Mods").glob("*/description.json")):
@@ -140,6 +145,8 @@ def workshop_assets(user, library):
                     colors = {k: default_color(v) for k, v in item.get("defaultColors", {}).items()}
                     if len(colors) > 255 or any(len(k.encode()) > 255 for k in colors):
                         continue
+                    if models is not None:
+                        models[uid] = (item, folder)
                     library[uid] = {
                         "asset_id": uid,
                         "name": str(item["name"]),
@@ -166,7 +173,9 @@ def terrain(hills, rises=()):
         # Only local hills taper to zero at the rim. Neighbours share landscape samples.
         z = sum(r.elevation(x, y) for r in rises)
         if x not in (0, 64) and y not in (0, 64):
-            z += sum(h.height * max(0, 1 - ((x - h.x) ** 2 + (y - h.y) ** 2) / h.radius**2) ** 2 for h in hills)
+            z += sum(
+                h.height * max(0, 1 - ((x - h.x) ** 2 + (y - h.y) ** 2) / h.radius**2) ** 2 for h in hills
+            )
         if abs(z) > 64:
             raise ValueError("Combined terrain height exceeds ±64 m.")
         return z
@@ -186,8 +195,16 @@ def asset_record(asset, library, grid):
         raise ValueError(f"Unknown terrain asset {asset.asset_id}. Use search_assets.")
     if not (0 <= asset.x <= 64 and 0 <= asset.y <= 64 and -128 <= asset.z <= 128):
         raise ValueError("Use tile-local x/y from 0 to 64 and z from -128 to 128 m.")
-    if len(asset.scale) != 3 or not all(0 < v <= 32 for v in asset.scale):
-        raise ValueError("Scale needs three positive factors up to 32.")
+    maximum = 256 if asset.asset_id == WATER else 32
+    if len(asset.scale) != 3 or not all(0 < v <= maximum for v in asset.scale):
+        raise ValueError(f"Scale needs three positive factors up to {maximum}.")
+    if asset.water:
+        if asset.asset_id != WATER or any((asset.yaw, asset.pitch, asset.roll)):
+            raise ValueError("Water volumes require an upright water surface.")
+        if any(
+            abs(pos - 32) + size / 8 > 32 + 1e-6 for pos, size in zip((asset.x, asset.y), asset.scale[::2])
+        ):
+            raise ValueError("Split water volumes at tile boundaries with studio_water.")
     if not all(math.isfinite(v) for v in (asset.yaw, asset.pitch, asset.roll)):
         raise ValueError("Use finite angles in degrees.")
     # The models are Y-up. Match the editor's upright 90-degree X rotation,
@@ -198,8 +215,8 @@ def asset_record(asset, library, grid):
     quat = (
         sx * cy * cz - cx * sy * sz,
         cx * sy * cz + sx * cy * sz,
-        cx * cy * sz + sx * sy * cz,
-        cx * cy * cz - sx * sy * sz,
+        cx * cy * sz - sx * sy * cz,
+        cx * cy * cz + sx * sy * sz,
     )
     colors = library[asset.asset_id]["colors"]
     if extra := asset.colors.keys() - colors.keys():
@@ -246,7 +263,14 @@ def compile_tile(tile_uuid, assets, library, grid):
     struct.pack_into("<3I", buf, 132, *block(b"\0" + b"\xff" * 16384))
     if assets:
         # Four asset groups, each with count, position, packed and raw sizes.
-        records = b"".join(asset_record(a, library, grid) for a in assets)
+        rows = [asset_record(a, library, grid) for a in assets]
+        records = b"".join(rows)
+        # v13 nodes share a tag dictionary. The native surface is the top face of
+        # a unit cube, so its ten transform floats also describe the trigger box.
+        water = [row[:40] + b"\x01\x00" + bytes(4) for a, row in zip(assets, rows) if a.water]
+        if water:
+            nodes = b"\x01\x05WATER" + b"".join(water)
+            struct.pack_into("<4I", buf, 60 + 164, len(water), *block(nodes))
         for i, value in enumerate((len(assets), *block(records))):
             struct.pack_into("<I", buf, 144 + 2 * 4 + i * 16, value)
     struct.pack_into(

@@ -41,8 +41,8 @@ def builtin_tiles(game):
 
 
 def compile_world(size, placements, tiles):
-    if size not in (4, 8, 16, 32):
-        raise ValueError("World size must be 4, 8, 16 or 32 cells.")
+    if size not in (4, 8, 16, 20, 32):
+        raise ValueError("World size must be 4, 8, 16, 20 or 32 cells.")
     first = -size // 2
     axis = range(first, first + size)
     corners = range(first, first + size + 1)
@@ -56,7 +56,11 @@ def compile_world(size, placements, tiles):
         t = tiles[p.tile_id]
         if p.rotation not in range(4):
             raise ValueError("Use rotation 0, 1, 2 or 3 quarter turns.")
-        if not p.tile_id.startswith("stock:"):
+        if t.get("contentId"):
+            dependencies[t["contentId"]] = {k: t[k] for k in ("contentId", "steamFileId")} | {
+                "name": t["path"].split("/")[-1]
+            }
+        elif not p.tile_id.startswith(("stock:", "linked:")):
             dependencies[p.tile_id] = {"contentId": p.tile_id, "name": t["name"] + ".tile", "steamFileId": 0}
         n = t["size"]
         for dy in range(n):
@@ -206,7 +210,7 @@ def world_view(size, placements, tiles, root):
         tile = tiles[p.tile_id]
         x, y = (p.x + size // 2) * step, (size // 2 - p.y - tile["size"]) * step
         side = tile["size"] * step
-        if p.tile_id.startswith("stock:"):
+        if p.tile_id.startswith(("stock:", "linked:")):
             draw.rectangle((x, y, x + side - 1, y + side - 1), fill="#b29365")
         else:
             with Image.open(root / p.tile_id / "map.png") as thumb:
@@ -254,7 +258,7 @@ img{{width:100%;height:100%;object-fit:contain}}
         n = tile["size"]
         col, row = p.x + size // 2 + 1, size // 2 - p.y - n + 1
         label = escape(tile["name"])
-        stock = p.tile_id.startswith("stock:")
+        stock = p.tile_id.startswith(("stock:", "linked:"))
         content = (
             label
             if stock

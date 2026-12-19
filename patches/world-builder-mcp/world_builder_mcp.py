@@ -173,6 +173,14 @@ def make_server(game, user):
         """
         return landscape(projects, name, size, assets, rises or [], stock or [], dry_run, follow_ground or [])
 
+    # The 1.4 AppImage can update the bridge separately from its Python runtime.
+    # Keep the original tile tools available until the manager is upgraded.
+    from importlib.util import find_spec
+
+    if all(find_spec(module) for module in ("numpy", "assimp_py", "pyjson5", "moderngl", "fcl")):
+        from studio_tools import register
+
+        register(tool, projects, page)
     return server
 
 
@@ -180,10 +188,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--game", required=True, type=Path)
     parser.add_argument("--user-data", required=True, type=Path)
-    parser.add_argument("action", choices=("serve", "enable", "disable", "status"))
+    parser.add_argument("action", choices=("serve", "enable", "disable", "status", "studio"))
     args = parser.parse_args()
     game, user = args.game.expanduser().resolve(), args.user_data.expanduser().resolve()
     try:
+        if args.action == "studio":
+            from desktop import launch
+
+            if not configure(game, user, "status")["enabled"]:
+                raise ValueError("Enable World Builder MCP first.")
+            return launch(game, user)
         if args.action == "serve":
             make_server(game, user).run()
         else:

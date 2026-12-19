@@ -1,5 +1,16 @@
 [project]
 name = "world-builder-mcp"
-version = "0.1.0"
+version = "0.2.0"
 requires-python = ">=3.11"
-dependencies = ["mcp>=2.3,<3", "filelock>=3,<4", "Pillow>=10", "lz4>=4.3,<5"]
+dependencies = [
+    "mcp>=2.3,<3",
+    "filelock>=3,<4",
+    "Pillow>=10",
+    "lz4>=4.3,<5",
+    "numpy>=2",
+    "moderngl>=5.10",
+    "assimp-py>=1.1",
+    "pyside6-essentials>=6.8",
+    "python-fcl>=0.7",
+    "pyjson5>=2.1.0",
+]

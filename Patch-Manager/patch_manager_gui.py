@@ -270,6 +270,7 @@ class PatchManagerWindow(QWidget):
 
         patches, self.patches_layout = self.panel("Patches")
         scroll = QScrollArea()
+        self.patch_scroll = scroll
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setWidget(patches)
@@ -390,6 +391,9 @@ class PatchManagerWindow(QWidget):
                 setup.setMenu(menu)
                 buttons.addWidget(setup)
                 if patch == WORLD_MCP:
+                    studio = QPushButton("Open World Studio")
+                    studio.clicked.connect(self.open_studio)
+                    buttons.addWidget(studio)
                     preview = QPushButton("Open live plan…")
                     preview.clicked.connect(self.open_world_plan)
                     buttons.addWidget(preview)
@@ -518,6 +522,25 @@ class PatchManagerWindow(QWidget):
         QApplication.clipboard().setText(mcp_setup_command(patch, client))
         self.show_message(f"Copied setup for {self.rows[patch].name}. Run it in a terminal and restart {client}.")
 
+    def open_studio(self):
+        settings = self.save_paths()
+        if settings != self.saved_settings or not settings.game or not settings.user_data:
+            self.show_message("Set and save both paths first.", error=True)
+            return
+        if not (Path(settings.user_data) / ".world-builder-mcp/enabled").is_file():
+            self.show_message("Enable World Builder MCP first.", error=True)
+            return
+        if self.results.get(WORLD_MCP, {}).get("version") == "0.1.0":
+            self.show_message("Update World Builder MCP to 0.2.0 or later to open World Studio.", error=True)
+            return
+        if image := os.environ.get("APPIMAGE"):
+            program, args = image, ["--world-mcp", "studio"]
+        else:
+            project = MANAGER.parent.parent / "patches" / WORLD_MCP
+            program, args = "uv", ["run", "--project", str(project), "python", str(MANAGER), "world-mcp", "studio"]
+        started, _ = QProcess.startDetached(program, args)
+        self.show_message("Starting World Studio…" if started else "Could not launch World Studio.", error=not started)
+
     def open_world_plan(self):
         user = self.current_settings().user_data
         if not user:
@@ -559,6 +582,9 @@ class PatchManagerWindow(QWidget):
     def render(self):
         settings = self.current_settings()
         busy = self.command is not None
+        # Disabling the focused button otherwise makes Qt focus and scroll to another row.
+        if busy and self.patch_scroll.isAncestorOf(QApplication.focusWidget()):
+            self.patch_scroll.setFocus()
         self.refresh_button.setEnabled(not busy)
         self.check_button.setEnabled(not busy and bool(self.image_id or settings.game or settings.user_data))
         self.manager_button.setEnabled(not busy)

@@ -30,7 +30,7 @@ In Patch Manager 1.4.0 or later, save your game and user data paths and enable t
 
 **Scrap Mechanics MCP** edits creations in a running game. Its command starts the AppImage with `--mcp serve`. Enable the world mod and attach a numbered bridge part as described in the [live bridge guide](../patches/scrap-mechanics-mcp/README.md).
 
-**World Builder MCP (preview)** provides a separate tile and world editing server. Its command starts the AppImage with `--world-mcp`. **Open live plan…** displays a local diagram of an MCP world. Restart World Builder to refresh the 3D view. See the [setup and tool guide](../patches/world-builder-mcp/README.md).
+**World Builder MCP (preview)** provides a separate tile and world editing server. Its command starts the AppImage with `--world-mcp`. **Open World Studio** in Patch Manager 1.5.0 opens a live 3D draft with Workshop models, import, clearance checks and native export. If you selected World Builder MCP 0.1.0 manually, update it to 0.2.0 first. **Open live plan…** still displays the 2D diagram of an exported MCP world. See the [setup and tool guide](../patches/world-builder-mcp/README.md).
 
 ### Desktop integration and packaging
 

@@ -39,7 +39,9 @@ OPTIONAL = {
 RELEASES = {**BUNDLED, **DOWNLOADABLE, **OPTIONAL}
 
 PAYLOADS = {
-    "world-builder-mcp": ("world_builder_mcp.py", "projects.py", "tile_format.py", "world_format.py", "landscape.py"),
+    "world-builder-mcp": ("world_builder_mcp.py", "projects.py", "tile_format.py", "world_format.py", "landscape.py",
+                          "studio.py", "studio_tools.py", "models.py", "native_scene.py", "intersection.py",
+                          "workshop.py", "viewport.py", "desktop.py"),
     "water-performance": ("water_performance.py", "runtime/WaterFirstQuery.dll"),
     "larger-block-selection": ("larger_block_selection.py", "runtime/LargerBlockSelection.dll"),
     "gravity-tool": ("gravity_tool.py", "game-mod"),

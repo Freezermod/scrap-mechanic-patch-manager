@@ -14,7 +14,8 @@ from manager_update import FILENAME
 
 HERE = Path(__file__).resolve().parent
 DESKTOP_ID = "scrap-mechanic-patch-manager"
-PACKAGES = ("PySide6-Essentials==6.8.3", "Pillow==12.2.0", "filelock>=3,<4", "mcp==2.3.0", "lz4==4.4.5")
+PACKAGES = ("PySide6-Essentials==6.8.3", "Pillow==12.2.0", "filelock>=3,<4", "mcp==2.3.0", "lz4==4.4.5",
+            "numpy==2.5.5", "assimp-py==1.2.0", "moderngl==5.13.0", "python-fcl==0.7.0.11", "pyjson5==2.1.0")
 APP_RUN = """#!/bin/sh
 set -eu
 root=${APPDIR:-$(dirname "$(readlink -f "$0")")}
