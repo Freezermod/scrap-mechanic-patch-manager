@@ -1,13 +1,21 @@
 {
   "schema": 1,
   "id": "quiet-local-maps",
-  "name": "Quiet Local Maps",
-  "description": "Skip unpublished world and tile popups. Friends still need the content. Requires SM-DLL-Injector 1.8 and game 0.7.3.776.",
-  "version": "0.1.0",
+  "name": "Quiet Error Popups",
+  "description": "Hide unpublished tile and world warnings or all in-game error popups. Requires SM-DLL-Injector 1.8 and game 0.7.3.776.",
+  "version": "0.2.0",
   "entry_point": "quiet_local_maps.py",
   "paths": [
     "game"
   ],
-  "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/quiet-local-maps-v0.1.0/quiet-local-maps-0.1.0.zip",
-  "sha256": "a9d7fa66673d101f9ca4417d3d0723ac1a223917c82a91a002b6904f91ff3570"
+  "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/quiet-local-maps-v0.2.0/quiet-local-maps-0.2.0.zip",
+  "sha256": "3c9e19efb1c22d3e25860f6d0cf70bb12b7c9f0511b180fc8acdc7e5ba82923a",
+  "history": [
+    {
+      "version": "0.1.0",
+      "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/quiet-local-maps-v0.1.0/quiet-local-maps-0.1.0.zip",
+      "sha256": "a9d7fa66673d101f9ca4417d3d0723ac1a223917c82a91a002b6904f91ff3570",
+      "entry_point": "quiet_local_maps.py"
+    }
+  ]
 }

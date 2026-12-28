@@ -82,6 +82,21 @@ class PatchBrowserTests(unittest.TestCase):
         self.assertIsNone(grid.itemAtPosition(0, 1))
         self.assertEqual(window.patch_scroll.horizontalScrollBar().maximum(), 0)
 
+    def test_popup_filter(self):
+        from patch_manager_gui import QUIET_POPUPS
+
+        self.load_status()
+        window = self.window
+        self.assertFalse(window.popup_mode.isEnabled())
+        with patch.object(window, "run") as run:
+            window.results[QUIET_POPUPS].update(enabled=True, mode="all")
+            window.render()
+            self.assertTrue(window.popup_mode.isEnabled())
+            self.assertEqual(window.popup_mode.currentData(), "all")
+            run.assert_not_called()
+            window.popup_mode.setCurrentIndex(0)
+            run.assert_called_once_with("mode", QUIET_POPUPS, key="tiles")
+
     def test_wheel_over_profile_scrolls_patches_without_switching(self):
         from PySide6.QtCore import QPoint
         from PySide6.QtTest import QTest

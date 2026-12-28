@@ -20,7 +20,10 @@ SLIM = "slim-connect-tool"
 MCP = "scrap-mechanics-mcp"
 WORLD_MCP = "world-builder-mcp"
 NOCLIP = "noclip"
+QUIET_POPUPS = "quiet-local-maps"
+POPUP_MODES = {"tiles": "Unpublished tiles and worlds", "all": "All error popups"}
 BULLET_EXPERIMENTS = "bullet-experiments"
+VERSIONED_RUNTIMES = (BULLET_EXPERIMENTS, QUIET_POPUPS)
 BULLET_PROFILES = {
     "combined": "160 contact passes + callback skipping",
     "all": "All experiments",
@@ -81,7 +84,7 @@ def apply_patch(patch, metadata, action, game, user_data, key=None):
         if name in paths:
             flag = "--" + name.replace("_", "-")
             arguments.extend([flag, str(path)])
-    if (patch, action) == (BULLET_EXPERIMENTS, "profile"):
+    if (patch, action) in ((QUIET_POPUPS, "mode"), (BULLET_EXPERIMENTS, "profile")):
         return invoke(script, [*arguments, action, key])
     return invoke(script, [*arguments, action])
 
@@ -100,7 +103,7 @@ def version_of(patch, metadata):
 
 
 def installed_version(patch, metadata, status, game, user_data):
-    if patch == BULLET_EXPERIMENTS and not metadata and status.get("enabled"):
+    if patch in VERSIONED_RUNTIMES and not metadata and status.get("enabled"):
         return status.get("runtime_version")
     if metadata or not status.get("enabled") or patch not in (NOCLIP, SLIM, MCP):
         return version_of(patch, metadata)
@@ -159,10 +162,12 @@ def change_package(patch, entry, action, record, state, game, user_data, version
             if digest is not None and candidate.sha256 != digest:
                 raise ValueError("The selected release changed. Refresh Versions and try again.")
         else:
+            bundled = LOCAL_VERSIONS.get(patch)
+            if (patch in VERSIONED_RUNTIMES and current is None and previous_status.get("enabled")
+                    and bundled and (not current_version or version_key(current_version) < version_key(bundled))):
+                status = apply_patch(patch, None, "enable", game, user_data)
+                return {**status, "version": bundled, "can_rollback": False}
             if not entry["source"]:
-                if patch == BULLET_EXPERIMENTS and current is None and previous_status.get("enabled"):
-                    status = apply_patch(patch, None, "enable", game, user_data)
-                    return {**status, "version": version_of(patch, None), "can_rollback": False}
                 raise ValueError("This locally bundled patch has no update source.")
             candidate = read_manifest(entry["source"])
             if candidate.id != patch or candidate.paths != tuple(entry["paths"]):
@@ -233,11 +238,11 @@ def run_patch(patch, action, game, user_data, key=None, version=None, digest=Non
         status = apply_patch(patch, current, "status" if action == "check" else action, game, user_data, key)
         installed = installed_version(patch, current, status, game, user_data)
         status.update(version=installed, can_rollback=state.get("has_previous", False))
-        if patch == BULLET_EXPERIMENTS and current is None and status.get("enabled"):
+        if patch in VERSIONED_RUNTIMES and current is None and status.get("enabled"):
             bundled = LOCAL_VERSIONS.get(patch)
             if bundled and (installed is None or version_key(installed) < version_key(bundled)):
                 status.update(available_version=bundled, update_available=True)
-        if action == "check" and entry["source"]:
+        if action == "check" and entry["source"] and not status.get("update_available"):
             manifest = read_manifest(entry["source"])
             if manifest.id != patch or manifest.paths != tuple(entry["paths"]):
                 raise ValueError("The source changed the patch ID or required install paths.")
@@ -311,6 +316,9 @@ def main():
     bind = commands.add_parser("bind")
     bind.add_argument("patch", choices=(NOCLIP,))
     bind.add_argument("key", type=str.upper)
+    mode = commands.add_parser("mode")
+    mode.add_argument("patch", choices=(QUIET_POPUPS,))
+    mode.add_argument("key", choices=tuple(POPUP_MODES))
     profile = commands.add_parser("profile")
     profile.add_argument("patch", choices=(BULLET_EXPERIMENTS,))
     profile.add_argument("key", choices=tuple(BULLET_PROFILES))

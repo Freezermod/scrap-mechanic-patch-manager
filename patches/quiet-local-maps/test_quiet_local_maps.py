@@ -52,3 +52,21 @@ class QuietMapsTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Unrecognized"):
                 maps.configure(self.game, action)
         self.assertEqual(self.module.read_bytes(), b"other")
+
+    def test_modes_and_upgrade(self):
+        setting = self.exe.parent / "QuietLocalMaps.mode"
+        with self.assertRaises(ValueError):
+            maps.configure(self.game, "mode", "all")
+        self.assertEqual(maps.configure(self.game, "enable")["mode"], "tiles")
+        (self.game / "runtime" / maps.MODULE).write_bytes(b"upgrade")
+        maps.configure(self.game, "mode", "all")
+        self.assertEqual(self.module.read_bytes(), b"upgrade")
+        self.assertEqual(setting.read_bytes(), b"all")
+        for action in ("status", "enable"):
+            self.assertEqual(maps.configure(self.game, action)["mode"], "all")
+        with self.assertRaises(ValueError):
+            maps.configure(self.game, "mode", "bad")
+        maps.configure(self.game, "mode", "tiles")
+        self.assertEqual(maps.configure(self.game, "status")["mode"], "tiles")
+        maps.configure(self.game, "disable")
+        self.assertFalse(setting.exists())

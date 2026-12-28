@@ -55,11 +55,11 @@ if (PROJECT / "patches/water-performance/runtime/WaterFirstQuery.dll").is_file()
     LOCAL_VERSIONS["water-performance"] = "0.1.0"
 if (PROJECT / "patches/quiet-local-maps/runtime/QuietLocalMaps.dll").is_file():
     BUNDLED["quiet-local-maps"] = (
-        "Quiet Local Maps",
-        "Skip unpublished world and tile popups. Friends still need the content. Requires SM-DLL-Injector 1.8 and game 0.7.3.776.",
+        "Quiet Error Popups",
+        "Hide unpublished tile and world warnings or all in-game error popups. Requires SM-DLL-Injector 1.8 and game 0.7.3.776.",
         ("game",), "quiet_local_maps.py",
     )
-    LOCAL_VERSIONS["quiet-local-maps"] = "0.1.0"
+    LOCAL_VERSIONS["quiet-local-maps"] = "0.2.0"
 BUNDLED_VERSION = "1.0.0"
 MAX_PACKAGE = 64 * 1024 * 1024
 PATCH_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")

@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from manager_update import VERSION, identity, report_ready, running_image
+from patch_manager import POPUP_MODES, QUIET_POPUPS
 from patch_manager import BULLET_EXPERIMENTS, BULLET_PROFILES, MCP, NOCLIP, WORLD_MCP
 from patch_manager_config import APP_ID, Settings, config_path
 from patch_sources import catalog, subscriptions
@@ -355,6 +356,7 @@ class PatchManagerWindow(QWidget):
             row.deleteLater()
         self.rows = {}
         self.grid_items = None
+        self.popup_mode = None
         self.bullet_profile = None
         for patch, entry in self.patches.items():
             row = PatchRow(entry["name"], entry["description"], bool(entry["source"]))
@@ -395,6 +397,17 @@ class PatchManagerWindow(QWidget):
                 key_row.addWidget(self.noclip_key)
                 key_row.addStretch()
                 row.options.addLayout(key_row)
+            elif patch == QUIET_POPUPS:
+                mode_row = QHBoxLayout()
+                mode_row.addWidget(label("Hide"))
+                self.popup_mode = ChoiceBox()
+                self.popup_mode.setAccessibleName("Popups to hide on next launch")
+                for key, title in POPUP_MODES.items():
+                    self.popup_mode.addItem(title, key)
+                self.popup_mode.currentIndexChanged.connect(self.change_popup_mode)
+                mode_row.addWidget(self.popup_mode)
+                mode_row.addStretch()
+                row.options.addLayout(mode_row)
             elif patch == BULLET_EXPERIMENTS:
                 profile_row = QHBoxLayout()
                 profile_row.addWidget(label("Profile"))
@@ -627,6 +640,13 @@ class PatchManagerWindow(QWidget):
         self.noclip_key.setCurrentText(noclip.get("binding", DEFAULT_KEY))
         self.noclip_key.setEnabled(not busy and "binding" in noclip)
         self.noclip_key.blockSignals(False)
+        if self.popup_mode is not None:
+            popups = self.results.get(QUIET_POPUPS, {})
+            self.popup_mode.blockSignals(True)
+            self.popup_mode.setCurrentIndex(self.popup_mode.findData(popups.get("mode", "tiles")))
+            self.popup_mode.setEnabled(not busy and popups.get("enabled", False) and "mode" in popups)
+            self.popup_mode.setToolTip("Close the game before changing this setting. All errors includes load and connection failures.")
+            self.popup_mode.blockSignals(False)
         if self.bullet_profile is not None:
             bullet = self.results.get(BULLET_EXPERIMENTS, {})
             self.bullet_profile.blockSignals(True)
@@ -637,6 +657,9 @@ class PatchManagerWindow(QWidget):
 
     def change_noclip_key(self, key):
         self.run("bind", NOCLIP, key=key)
+
+    def change_popup_mode(self, index):
+        self.run("mode", QUIET_POPUPS, key=self.popup_mode.itemData(index))
 
     def change_bullet_profile(self, index):
         self.run("profile", BULLET_EXPERIMENTS, key=self.bullet_profile.itemData(index))
@@ -701,6 +724,9 @@ class PatchManagerWindow(QWidget):
             elif action == "bind":
                 args.append(key)
                 self.show_message("Saving Noclip key…")
+            elif action == "mode":
+                args.append(key)
+                self.show_message("Saving the popup filter…")
             elif action == "profile":
                 args.append(key)
                 self.show_message("Saving the Bullet profile…")
@@ -787,6 +813,8 @@ class PatchManagerWindow(QWidget):
             self.results[patch] = result[patch]
             if action == "bind":
                 self.show_message(f"Noclip toggle key set to {result[patch]['binding']}.")
+            elif action == "mode":
+                self.show_message("Popup filter saved for the next game launch.")
             elif action == "profile":
                 self.show_message("Bullet profile saved. Restart Scrap Mechanic to apply it.")
             elif action in ("update", "rollback", "select"):
