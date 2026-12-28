@@ -651,6 +651,11 @@ class PatchManagerWindow(QWidget):
             bullet = self.results.get(BULLET_EXPERIMENTS, {})
             self.bullet_profile.blockSignals(True)
             self.bullet_profile.setCurrentIndex(self.bullet_profile.findData(bullet.get("profile", "baseline")))
+            item = self.bullet_profile.model().item(self.bullet_profile.findData("performance"))
+            available = bullet.get("runtime_version") == "0.3.0"
+            item.setEnabled(available)
+            item.setToolTip("Reduced passes can change joint travel and contact forces. Test on a copy."
+                            if available else "Update Bullet Experiments to 0.3.0 to use this profile.")
             self.bullet_profile.setToolTip(f"Next game launch — {self.bullet_profile.currentText()}")
             self.bullet_profile.setEnabled(not busy and bullet.get("enabled", False))
             self.bullet_profile.blockSignals(False)

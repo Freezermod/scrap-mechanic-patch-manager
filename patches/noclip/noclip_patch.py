@@ -153,7 +153,9 @@ def apply_noclip(game, action, key=None, *, profile=None):
     elif action == "bind":
         if key not in KEY_CODES:
             raise ValueError("Choose an A–Z or F1–F12 key for Noclip.")
-        atomic_write(binding, json.dumps({"key": key, "virtual_key": KEY_CODES[key]}).encode())
+        settings = json.loads(binding.read_text()) if binding.is_file() else {}
+        settings.update(key=key, virtual_key=KEY_CODES[key])
+        atomic_write(binding, json.dumps(settings).encode())
 
     result = {"enabled": has_runtime and has_hook, "binding": read_key(binding)}
     if profile and profile in gravity and has_runtime:

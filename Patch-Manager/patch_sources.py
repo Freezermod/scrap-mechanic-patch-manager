@@ -42,14 +42,14 @@ DOWNLOADABLE = {
         ("game",), "water_performance.py",
     ),
 }
-LOCAL_VERSIONS = {"world-builder-mcp": "0.4.0"}
+LOCAL_VERSIONS = {"world-builder-mcp": "0.4.0", "noclip": "1.3.0"}
 if (PROJECT / "patches/bullet-experiments/runtime/BulletExperiments.dll").is_file():
     BUNDLED["bullet-experiments"] = (
         "Bullet Experiments",
-        "Optional Bullet solver profiles for game build 0.7.3.776. Requires SM-DLL-Injector 1.8.",
+        "Optional solver profiles for 0.7.3.776. Performance is in beta. Test on a copy. Requires SM-DLL-Injector 1.8.",
         ("game",), "bullet_experiments.py",
     )
-    LOCAL_VERSIONS["bullet-experiments"] = "0.2.0"
+    LOCAL_VERSIONS["bullet-experiments"] = "0.3.0"
 if (PROJECT / "patches/water-performance/runtime/WaterFirstQuery.dll").is_file():
     BUNDLED["water-performance"] = DOWNLOADABLE["water-performance"]
     LOCAL_VERSIONS["water-performance"] = "0.1.0"
@@ -441,13 +441,19 @@ def bundled_path(patch):
     return folder, folder / BUNDLED[patch][3]
 
 
-def cache_package(manifest):
+def cache_package(manifest, *, archive_path=None):
     metadata = manifest.json()
     metadata["paths"] = list(manifest.paths)
     destination, entry = package_path(metadata)
     if entry.is_file():
         return metadata
-    data = fetch(manifest.archive, MAX_PACKAGE)
+    if archive_path is None:
+        data = fetch(manifest.archive, MAX_PACKAGE)
+    else:
+        with archive_path.open("rb") as stream:
+            data = stream.read(MAX_PACKAGE + 1)
+        if len(data) > MAX_PACKAGE:
+            raise ValueError("Local patch package is too large.")
     if hashlib.sha256(data).hexdigest() != manifest.sha256:
         raise ValueError("Patch package SHA-256 does not match its manifest.")
     destination.parent.mkdir(parents=True, exist_ok=True)

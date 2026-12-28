@@ -10,7 +10,7 @@ import zipfile
 
 from patch_manager_config import Settings, config_path
 from patch_sources import (
-    BUNDLED, BUNDLED_VERSION, LOCAL_VERSIONS, add_source, bundled_path, cache_package, catalog, install_record,
+    BUNDLED, BUNDLED_VERSION, LOCAL_VERSIONS, Manifest, add_source, bundled_path, cache_package, catalog, install_record,
     installed_package, local_json, package_path, pause_catalog, published_versions, read_manifest,
     refresh_catalogs, save_json, version_key,
 )
@@ -25,7 +25,8 @@ POPUP_MODES = {"tiles": "Unpublished tiles and worlds", "all": "All error popups
 BULLET_EXPERIMENTS = "bullet-experiments"
 VERSIONED_RUNTIMES = (BULLET_EXPERIMENTS, QUIET_POPUPS)
 BULLET_PROFILES = {
-    "combined": "160 contact passes + callback skipping",
+    "combined": "Combined (210 joint / 160 contact passes)",
+    "performance": "Performance beta (150 joint / 110 contact passes)",
     "all": "All experiments",
     "callbacks": "Skip redundant joint callbacks",
     "contact160": "160 contact passes (aggressive)",
@@ -122,7 +123,7 @@ def installed_version(patch, metadata, status, game, user_data):
         expected = package / "runtime/SlimConnectToolRuntime.dll"
     if not installed.is_file() or not expected.is_file():
         return None
-    return BUNDLED_VERSION if installed.read_bytes() == expected.read_bytes() else None
+    return version_of(patch, None) if installed.read_bytes() == expected.read_bytes() else None
 
 
 def apply_selected(patch, metadata, state, game, user_data):
@@ -153,7 +154,12 @@ def change_package(patch, entry, action, record, state, game, user_data, version
     previous_status = apply_patch(patch, current, "status", game, user_data)
     current_version = installed_version(patch, current, previous_status, game, user_data)
     if action in ("update", "select"):
-        if action == "select":
+        if action == "update" and state.get("staged"):
+            staged = state["staged"]
+            candidate = Manifest.parse(staged, staged["archive"])
+            if candidate.id != patch or candidate.paths != tuple(entry["paths"]):
+                raise ValueError("The staged package does not match this patch.")
+        elif action == "select":
             version_key(version)
             releases = published_versions(patch, entry)
             candidate = next((item for item in releases if item.version == version), None)
@@ -233,6 +239,19 @@ def run_patch(patch, action, game, user_data, key=None, version=None, digest=Non
             ensure_closed()
             apply_selected(patch, current, state.pop("pending"), game, user_data)
             save_json(record, state)
+        if action == "stage":
+            # Cache a local build for the Update button without running its installer.
+            path = Path(key)
+            candidate = Manifest.parse(json.loads(path.read_text(encoding="utf-8")), path.resolve().as_uri())
+            if candidate.id != patch or candidate.paths != tuple(entry["paths"]):
+                raise ValueError("The local build does not match this patch.")
+            installed = version_of(patch, current)
+            if installed and version_key(candidate.version) <= version_key(installed):
+                raise ValueError("Stage a newer version than the installed patch.")
+            archive = path.with_name(f"{patch}-{candidate.version}.zip")
+            staged = cache_package(candidate, archive_path=archive)
+            save_json(record, {**state, "staged": staged})
+            return {"version": installed, "available_version": candidate.version, "update_available": True}
         if action in ("update", "rollback", "select"):
             return change_package(patch, entry, action, record, state, game, user_data, version, digest)
         status = apply_patch(patch, current, "status" if action == "check" else action, game, user_data, key)
@@ -242,6 +261,8 @@ def run_patch(patch, action, game, user_data, key=None, version=None, digest=Non
             bundled = LOCAL_VERSIONS.get(patch)
             if bundled and (installed is None or version_key(installed) < version_key(bundled)):
                 status.update(available_version=bundled, update_available=True)
+        if state.get("staged"):
+            status.update(available_version=state["staged"]["version"], update_available=True)
         if action == "check" and entry["source"] and not status.get("update_available"):
             manifest = read_manifest(entry["source"])
             if manifest.id != patch or manifest.paths != tuple(entry["paths"]):
@@ -308,6 +329,9 @@ def main():
         commands.add_parser(action).add_argument("patch", nargs="?")
     for action in ("enable", "disable", "update", "rollback"):
         commands.add_parser(action).add_argument("patch")
+    stage = commands.add_parser("stage", help="Prepare a local release for manual installation with Update")
+    stage.add_argument("patch")
+    stage.add_argument("key", metavar="MANIFEST", type=Path)
     commands.add_parser("versions").add_argument("patch")
     select = commands.add_parser("select")
     select.add_argument("patch")

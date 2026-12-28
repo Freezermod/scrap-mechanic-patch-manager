@@ -1,8 +1,8 @@
 local inputFile = "$GAME_DATA/ScrapNoclip/input.json"
-local bindingFile = "$GAME_DATA/ScrapNoclip/binding.json"
+local settingsFile = "$GAME_DATA/ScrapNoclip/binding.json"
 local speedLayout = "$GAME_DATA/Gui/Layouts/Interactable/ScrapNoclipSettings.layout"
 local storageKey = "scrap_mechanic_patch_manager_noclip"
-local minSpeed, defaultSpeed, maxSpeed = 2, 10, 30
+local minSpeed, defaultSpeed, maxSpeed = 2, 10, 500
 local settingsKey, alternateSettingsKey = 118, 119
 local api = {
     forward = { "Forward", 87 }, back = { "Backward", 83 },
@@ -59,6 +59,7 @@ end
 
 local function updateMenu(state)
     state.menu:setText("Speed", "Base speed: " .. state.baseSpeed .. " m/s")
+    state.menu:setText("SprintSpeed", "Sprint speed: " .. state.sprintSpeed .. " m/s")
     state.menu:setText("ToggleKey", state.captureKeys and "Press a letter or F-key" or
                        ("Toggle key: " .. keyName(state.toggle)))
     state.menu:setText("KeyboardLayout", state.azerty and "Movement keys: AZERTY" or "Movement keys: Auto")
@@ -69,6 +70,8 @@ local function toggleMenu(self, state)
         state.menu = sm.gui.createGuiFromLayout(speedLayout)
         state.menu:createHorizontalSlider("Slider", maxSpeed - minSpeed + 1,
                                             state.baseSpeed - minSpeed, "cl_noclipSpeedChanged")
+        state.menu:createHorizontalSlider("SprintSlider", maxSpeed - minSpeed + 1,
+                                            state.sprintSpeed - minSpeed, "cl_noclipSprintSpeedChanged")
         state.menu:setButtonCallback("ToggleKey", "cl_noclipCaptureKey")
         state.menu:setButtonCallback("KeyboardLayout", "cl_noclipKeyboardLayout")
         state.menu:setButtonCallback("Close", "cl_noclipCloseSettings")
@@ -82,22 +85,33 @@ local function toggleMenu(self, state)
     end
 end
 
+local function saveSettings(state)
+    state.globalSettings = true
+    local ok, saved = pcall(sm.localPlayer.saveNoclipSettings,
+        state.baseSpeed, state.sprintSpeed, state.toggle, state.azerty == true)
+    if not (ok and saved) and not state.saveFailed then
+        sm.gui.displayAlertText("Could not save global Noclip settings", 4)
+    end
+    state.saveFailed = not (ok and saved)
+    if state.menu then updateMenu(state) end
+end
+
 function BasePlayer.cl_noclipKeyboardLayout(self)
     local state = self.scrapNoclipClient
     state.azerty = not state.azerty
-    updateMenu(state)
-    if state.hostReady then
-        self.network:sendToServer("sv_noclipSettings", { azerty = state.azerty })
-    end
+    saveSettings(state)
 end
 
 function BasePlayer.cl_noclipSpeedChanged(self, position)
     local state = self.scrapNoclipClient
     state.baseSpeed = minSpeed + position
-    updateMenu(state)
-    if state.hostReady then
-        self.network:sendToServer("sv_noclipSettings", { speed = state.baseSpeed })
-    end
+    saveSettings(state)
+end
+
+function BasePlayer.cl_noclipSprintSpeedChanged(self, position)
+    local state = self.scrapNoclipClient
+    state.sprintSpeed = minSpeed + position
+    saveSettings(state)
 end
 
 function BasePlayer.cl_noclipCaptureKey(self)
@@ -114,42 +128,46 @@ end
 
 function BasePlayer.sv_noclipSettings(self, request, player)
     if player ~= self.player or type(request) ~= "table" then return end
-    local playerData = self.sv.saved
-    local saved = playerData[storageKey]
-    if type(saved) ~= "table" then
-        local legacy = request.legacyHost and sm.storage.load(storageKey)
-        saved = type(legacy) == "table" and legacy or {}
-        playerData[storageKey] = saved
+    -- Flight still needs host acknowledgement. Only migration needs world data.
+    local response = { multiplayer = true }
+    if request.importSettings then
+        local saved = self.sv.saved[storageKey]
+        if type(saved) ~= "table" and request.legacyHost then
+            saved = sm.storage.load(storageKey)
+        end
+        if type(saved) == "table" then
+            response.speed, response.sprintSpeed = saved.speed, saved.sprintSpeed
+            response.toggle, response.azerty = saved.toggle, saved.azerty
+        end
     end
-    if numberInRange(request.speed, minSpeed, maxSpeed) then
-        saved.speed = math.floor(request.speed)
-    elseif validToggleKey(request.toggle) then
-        saved.toggle = request.toggle
-    elseif type(request.azerty) == "boolean" then
-        saved.azerty = request.azerty
+    self.network:sendToClient(player, "cl_noclipSettings", response)
+end
+
+local function loadSettings(state, saved)
+    state.azerty = saved.azerty == true
+    if numberInRange(saved.speed, minSpeed, maxSpeed) then
+        state.baseSpeed = math.floor(saved.speed)
+    end
+    if numberInRange(saved.sprintSpeed, minSpeed, maxSpeed) then
+        state.sprintSpeed = math.floor(saved.sprintSpeed)
     else
-        self.network:sendToClient(player, "cl_noclipSettings", {
-            speed = saved.speed, toggle = saved.toggle, azerty = saved.azerty, multiplayer = true
-        })
-        return
+        state.sprintSpeed = math.min(2 * state.baseSpeed, maxSpeed)
     end
-    self.storage:save(playerData)
+    local key = saved.virtual_key or saved.toggle
+    if validToggleKey(key) then state.toggle = key end
 end
 
 function BasePlayer.cl_noclipSettings(self, saved)
     local state = self.scrapNoclipClient
     if not state then return end
     state.hostReady = saved.multiplayer == true
-    state.azerty = saved.azerty == true
-    if numberInRange(saved.speed, minSpeed, maxSpeed) then
-        state.baseSpeed = math.floor(saved.speed)
-        if state.menu then state.menu:setSliderPosition("Slider", state.baseSpeed - minSpeed) end
+    if state.globalSettings or not state.hostReady then return end
+    loadSettings(state, saved)
+    saveSettings(state)
+    if state.menu then
+        state.menu:setSliderPosition("Slider", state.baseSpeed - minSpeed)
+        state.menu:setSliderPosition("SprintSlider", state.sprintSpeed - minSpeed)
     end
-    if validToggleKey(saved.toggle) then
-        state.savedToggle = saved.toggle
-        state.toggle = saved.toggle
-    end
-    if state.menu then updateMenu(state) end
 end
 
 local function pressed(input, previous, keyCode)
@@ -166,12 +184,9 @@ local function captureKey(self, state, input)
     end
     for code = 65, 123 do
         if validToggleKey(code) and pressed(input, state.captureKeys, code) then
-            state.savedToggle, state.toggle = code, code
+            state.toggle = code
             state.captureKeys = nil
-            updateMenu(state)
-            if state.hostReady then
-                self.network:sendToServer("sv_noclipSettings", { toggle = code })
-            end
+            saveSettings(state)
             return true
         end
     end
@@ -210,7 +225,8 @@ local function flightVelocity(state, available)
         + right * (down("right") - down("left")) + up * down("up")
     if motion:length() <= 0.001 then return sm.vec3.new(0, 0, 0) end
 
-    local speed = state.baseSpeed * (down("slow") == 1 and 0.35 or down("sprint") == 1 and 2 or 1)
+    local speed = down("sprint") == 1 and state.sprintSpeed or state.baseSpeed
+    if down("slow") == 1 then speed = state.baseSpeed * 0.35 end
     return motion:normalize() * speed
 end
 
@@ -221,9 +237,15 @@ function BasePlayer.cl_localPlayerUpdate(self, dt)
     local state = self.scrapNoclipClient
     if not state then
         state = { bindings = {}, elapsed = 0, nextPoll = 0, nextBindings = 0,
-                  baseSpeed = defaultSpeed, toggle = 86 }
+                  baseSpeed = defaultSpeed, sprintSpeed = 2 * defaultSpeed, toggle = 86 }
         self.scrapNoclipClient = state
-        self.network:sendToServer("sv_noclipSettings", { legacyHost = sm.isHost })
+        local settings = readJson(settingsFile) or {}
+        loadSettings(state, settings)
+        -- Older Patch Manager files only contained the key binding.
+        state.globalSettings = numberInRange(settings.speed, minSpeed, maxSpeed)
+        self.network:sendToServer("sv_noclipSettings", {
+            importSettings = not state.globalSettings, legacyHost = sm.isHost
+        })
     end
     -- Input polls follow the local frame clock, including when playing as a guest.
     state.elapsed = state.elapsed + dt
@@ -240,9 +262,12 @@ function BasePlayer.cl_localPlayerUpdate(self, dt)
             state.bindings[action] = key
             state.boundKeys[key] = true
         end
-        local binding = readJson(bindingFile)
+        local binding = state.nextBindings > 0 and readJson(settingsFile)
         local key = binding and binding.virtual_key
-        state.toggle = state.savedToggle or (validToggleKey(key) and key) or 86
+        if not state.saveFailed and validToggleKey(key) and key ~= state.toggle then
+            state.toggle = key
+            if state.menu then updateMenu(state) end
+        end
         state.nextBindings = state.elapsed + 1
     end
 
@@ -323,7 +348,7 @@ function BasePlayer.sv_noclipMove(self, data, player)
     end
 
     local character = self.player.character
-    local limit = 2 * maxSpeed + 0.01
+    local limit = maxSpeed + 0.01
     if not usableCharacter(character) or not (numberInRange(data.x, -limit, limit)
         and numberInRange(data.y, -limit, limit) and numberInRange(data.z, -limit, limit)) then return end
 

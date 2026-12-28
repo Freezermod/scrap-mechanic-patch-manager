@@ -14,6 +14,40 @@ static const BYTE us_letter_scans[26] = {
     0x31, 0x18, 0x19, 0x10, 0x13, 0x1f, 0x14, 0x16, 0x2f, 0x11, 0x2d, 0x15, 0x2c
 };
 
+static bool replace_json(const wchar_t *path, const wchar_t *temporary, const char *buffer, size_t used)
+{
+    HANDLE stream = CreateFileW(temporary, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
+                                FILE_ATTRIBUTE_NORMAL, NULL);
+    if (stream == INVALID_HANDLE_VALUE) return false;
+    DWORD written;
+    bool ok = WriteFile(stream, buffer, (DWORD)used, &written, NULL) && written == used;
+    CloseHandle(stream);
+    return ok && MoveFileExW(temporary, path, MOVEFILE_REPLACE_EXISTING);
+}
+
+// Keep the destination fixed. Lua only supplies validated settings, never a path.
+bool write_noclip_settings(int speed, int sprint, int key, bool azerty)
+{
+    wchar_t path[MAX_PATH], temporary[MAX_PATH];
+    DWORD length = GetModuleFileNameW(module, path, MAX_PATH);
+    if (!length || length >= MAX_PATH) return false;
+    wchar_t *separator = wcsrchr(path, L'\\');
+    if (!separator || (separator - path) + 57 >= MAX_PATH) return false;
+    *separator = L'\0';
+    swprintf(temporary, MAX_PATH, L"%ls\\..\\Data\\ScrapNoclip\\settings-%lu.tmp", path, GetCurrentProcessId());
+    wcscat(path, L"\\..\\Data\\ScrapNoclip\\binding.json");
+
+    char name[4], buffer[160];
+    if (key >= VK_F1 && key <= VK_F12) snprintf(name, sizeof name, "F%d", key - VK_F1 + 1);
+    else snprintf(name, sizeof name, "%c", key);
+    int used = snprintf(buffer, sizeof buffer,
+        "{\"key\":\"%s\",\"virtual_key\":%d,\"speed\":%d,\"sprintSpeed\":%d,\"azerty\":%s}\n",
+        name, key, speed, sprint, azerty ? "true" : "false");
+    bool ok = used > 0 && (size_t)used < sizeof buffer && replace_json(path, temporary, buffer, used);
+    if (!ok) DeleteFileW(temporary);
+    return ok;
+}
+
 static bool write_input(const wchar_t *path, const wchar_t *temporary, ULONGLONG generation,
                         bool focused, bool cursor_visible, HKL keyboard_layout)
 {
@@ -41,13 +75,7 @@ static bool write_input(const wchar_t *path, const wchar_t *temporary, ULONGLONG
         }
     }
     used += (size_t)snprintf(buffer + used, sizeof buffer - used, "}}\n");
-    HANDLE stream = CreateFileW(temporary, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
-                                FILE_ATTRIBUTE_NORMAL, NULL);
-    if (stream == INVALID_HANDLE_VALUE) return false;
-    DWORD written;
-    bool ok = WriteFile(stream, buffer, (DWORD)used, &written, NULL) && written == used;
-    CloseHandle(stream);
-    return ok && MoveFileExW(temporary, path, MOVEFILE_REPLACE_EXISTING);
+    return replace_json(path, temporary, buffer, used);
 }
 
 // The shared Lua runtime can also be installed for Gravity Tool or MCP alone.

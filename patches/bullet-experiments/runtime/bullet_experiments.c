@@ -28,7 +28,7 @@ enum {
 };
 
 typedef enum {
-    BASELINE, CAP200, CAP190, CALLBACKS, CONTACT160, WARMSTART, COMBINED, ALL_EXPERIMENTS
+    BASELINE, CAP200, CAP190, CALLBACKS, CONTACT160, WARMSTART, COMBINED, ALL_EXPERIMENTS, PERFORMANCE = 9
 } Profile;
 
 typedef struct {
@@ -49,7 +49,15 @@ typedef struct {
     volatile LONG64 warm_groups;
 } Trace;
 
+// Append diagnostics after the v1 counters. A negative sample marks a joint-only pass.
+enum { DETAIL_LIMIT = 4096, PASSES = 210 };
 typedef struct {
+    uint32_t contacts, joint_rows, friction, rolling;
+    float residual[PASSES];
+} Detail;
+
+typedef struct {
+    Detail *detail;
     Record *record;
     Profile profile;
     unsigned contact_passes_skipped, callback_passes_skipped;
@@ -122,12 +130,14 @@ static BOOL callbacks_are_empty(void *solver, void **joints, int count)
 
 static BOOL uses_callbacks(Profile profile)
 {
-    return profile == CALLBACKS || profile == COMBINED || profile == ALL_EXPERIMENTS;
+    return profile == CALLBACKS || profile == COMBINED || profile == ALL_EXPERIMENTS ||
+           profile == PERFORMANCE;
 }
 
 static BOOL uses_contact_schedule(Profile profile)
 {
-    return profile == CONTACT160 || profile == COMBINED || profile == ALL_EXPERIMENTS;
+    return profile == CONTACT160 || profile == COMBINED || profile == ALL_EXPERIMENTS ||
+           profile == PERFORMANCE;
 }
 
 static BOOL uses_warm_start(Profile profile)
@@ -138,6 +148,7 @@ static BOOL uses_warm_start(Profile profile)
 static uint32_t pass_budget(Profile profile, uint32_t original)
 {
     if (profile == CAP190 || profile == ALL_EXPERIMENTS) return 190;
+    if (profile == PERFORMANCE) return 150;
     if (profile == CAP200) return 200;
     return original;
 }
@@ -148,6 +159,11 @@ static BOOL skip_contacts(Profile profile, int iteration)
     const int middle = iteration - 20;
     if (middle < 0) return FALSE;
     if (profile == ALL_EXPERIMENTS) return middle < 150 && middle % 5 == 4;
+    // Spread 40 omissions evenly, preserving both end windows and all joint passes.
+    if (profile == PERFORMANCE) {
+        const int span = (int)pass_budget(profile, 210) - 40;
+        return middle < span && (middle + 1) * 40 / span != middle * 40 / span;
+    }
     return middle < 170 && ((middle + 1) * 50 / 170 != middle * 50 / 170);
 }
 
@@ -160,6 +176,12 @@ static float pass(void *solver, int iteration, void **bodies, int nb,
         nm > 0 && skip_contacts(state->profile, iteration);
     static const size_t contact_counts[] = {0x2c, 0x6c, 0x8c};
     uint32_t saved[ARRAYSIZE(contact_counts)];
+    if (state && state->detail && iteration == 0) {
+        state->detail->contacts = word(solver, 0x2c);
+        state->detail->joint_rows = word(solver, 0x4c);
+        state->detail->friction = word(solver, 0x6c);
+        state->detail->rolling = word(solver, 0x8c);
+    }
     if (verified_contact_schedule) {
         for (size_t i = 0; i < ARRAYSIZE(contact_counts); ++i) {
             saved[i] = word(solver, contact_counts[i]);
@@ -174,6 +196,8 @@ static float pass(void *solver, int iteration, void **bodies, int nb,
     }
     float residual = original_pass(solver, iteration, bodies, nb, manifolds, nm,
                                     joints, legacy_count, info, debug);
+    if (state && state->detail && (unsigned)iteration < PASSES)
+        state->detail->residual[iteration] = verified_contact_schedule ? -residual : residual;
     if (verified_contact_schedule) {
         for (size_t i = 0; i < ARRAYSIZE(contact_counts); ++i) {
             put_word(solver, contact_counts[i], saved[i]);
@@ -221,6 +245,8 @@ static float experiment(void *solver, void **bodies, int nb, void **manifolds, i
         }
     }
     PassState state = {.record = record, .profile = profile};
+    if (record && record - trace->records < DETAIL_LIMIT)
+        state.detail = (Detail *)(trace + 1) + (record - trace->records);
     active = &state;
     const float result = original_solve(solver, bodies, nb, manifolds, nm, joints, nj,
                                         info, debug, dispatcher);
@@ -250,10 +276,10 @@ static Trace *open_trace(void)
     HANDLE file = CreateFileW(L"bullet-experiments.bin", GENERIC_READ | GENERIC_WRITE,
         FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (file == INVALID_HANDLE_VALUE) return NULL;
-    HANDLE mapping = CreateFileMappingW(file, NULL, PAGE_READWRITE, 0, sizeof(Trace), NULL);
+    HANDLE mapping = CreateFileMappingW(file, NULL, PAGE_READWRITE, 0, sizeof(Trace) + DETAIL_LIMIT * sizeof(Detail), NULL);
     CloseHandle(file);
     if (!mapping) return NULL;
-    Trace *data = MapViewOfFile(mapping, FILE_MAP_WRITE, 0, 0, sizeof(Trace));
+    Trace *data = MapViewOfFile(mapping, FILE_MAP_WRITE, 0, 0, 0);
     CloseHandle(mapping);
     if (!data) return NULL;
     LARGE_INTEGER frequency;
@@ -282,6 +308,7 @@ static Profile parse_profile(const wchar_t *text)
     if (wcscmp(text, L"callbacks") == 0) return CALLBACKS;
     if (wcscmp(text, L"contact160") == 0) return CONTACT160;
     if (wcscmp(text, L"warmstart") == 0) return WARMSTART;
+    if (wcscmp(text, L"performance") == 0) return PERFORMANCE;
     if (wcscmp(text, L"combined") == 0) return COMBINED;
     if (wcscmp(text, L"all") == 0) return ALL_EXPERIMENTS;
     if (wcscmp(text, L"190") == 0) return CAP190;

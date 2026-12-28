@@ -11,13 +11,15 @@ from filelock import FileLock, Timeout
 
 
 MODULE = "BulletExperiments.dll"
-RUNTIME_VERSION = "0.2.0"
+RUNTIME_VERSION = "0.3.0"
 PAYLOAD = Path(__file__).resolve().parent / "runtime" / MODULE
 PREVIOUS_RUNTIMES = {
+    "46d4e8c606ef0368635e53397c09710925761072783471b310f0b080e66a8900": "0.2.0",
     "cc99283d74857f4c82b77b5128dc09d46c327533af7b22dbd3f3c160b413e229": "0.1.0",
 }
 ORIGINAL_PROFILES = ("callbacks", "contact160", "190", "baseline")
-PROFILES = ("combined", "all", *ORIGINAL_PROFILES)
+V2_PROFILES = ("combined", "all", *ORIGINAL_PROFILES)
+PROFILES = ("performance", *V2_PROFILES)
 DEFAULT_PROFILE = "callbacks"
 LOADER_HASH = "ed379e2fe4063a2e183a6240534e684e0fa942cba061783c77be8599f5b03e64"
 PROTOTYPE_HASH = "32d27a9e814ffa0f7291b82932e407e6eaef675211ab27ffbe3c11266d36ed4f"
@@ -110,8 +112,10 @@ def configure(game, action, profile=None):
             raise ValueError("Enable the current Bullet Experiments build before choosing a profile.")
         if profile not in PROFILES:
             raise ValueError("Choose a supported Bullet Experiments profile.")
-        if profile not in ORIGINAL_PROFILES and installed_version != RUNTIME_VERSION:
-            raise ValueError(f"Update Bullet Experiments to {RUNTIME_VERSION} before choosing a combined profile.")
+        supported_profiles = (PROFILES if installed_version == RUNTIME_VERSION else
+                              V2_PROFILES if installed_version == "0.2.0" else ORIGINAL_PROFILES)
+        if profile not in supported_profiles:
+            raise ValueError(f"Update Bullet Experiments to {RUNTIME_VERSION} before choosing this profile.")
         selected = profile
     else:
         payload = PAYLOAD.read_bytes()
@@ -120,6 +124,8 @@ def configure(game, action, profile=None):
             module.parent.mkdir(exist_ok=True)
             write(record, json.dumps([fingerprint] + ([installed] if installed else [])).encode())
             write(module, payload)
+        if selected == "balanced":  # Retired local preview
+            selected = "combined"
         if selected not in PROFILES:
             selected = DEFAULT_PROFILE
         installed_version = RUNTIME_VERSION

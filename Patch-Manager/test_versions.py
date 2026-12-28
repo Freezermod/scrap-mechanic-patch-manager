@@ -53,6 +53,27 @@ print(json.dumps(dict(enabled=path.exists())))
     def action(self, name, version=None, **kwargs):
         return run_patch("demo", name, self.game, None, version=version, **kwargs)
 
+    def test_stage_waits_for_update(self):
+        self.action("select", "1.0.0")
+        self.action("enable")
+        manifest = self.game / "demo.json"
+        save_json(manifest, self.manifest)
+        archive = self.game / "demo-1.10.0.zip"
+        archive.write_bytes(self.archives[self.manifest["archive"]])
+        with patch("patch_sources.fetch", side_effect=AssertionError("unexpected download")):
+            self.action("stage", key=manifest)
+            for action in ("status", "check"):
+                status = self.action(action)
+                self.assertTrue(status["update_available"])
+                self.assertEqual(status["available_version"], "1.10.0")
+                self.assertEqual(status["version"], "1.0.0")
+            self.assertEqual(self.enabled.read_text(), "1.0.0")
+            self.action("update")
+            self.assertEqual(self.enabled.read_text(), "1.10.0")
+            self.assertFalse(self.action("status").get("update_available"))
+            self.action("rollback")
+            self.assertEqual(self.enabled.read_text(), "1.0.0")
+
     def test_switch_and_restore(self):
         result = self.action("versions")
         self.assertEqual([x["version"] for x in result["versions"]], ["1.10.0", "1.2.0", "1.0.0"])

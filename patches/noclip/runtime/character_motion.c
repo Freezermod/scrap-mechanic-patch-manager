@@ -61,6 +61,7 @@ enum {
     CONTROLLER_CONTACTS = 0x174,
     CONTROLLER_CONTACT_FLAG = 0x184,
     FLIGHT_TIMEOUT_MS = 600,
+    MAX_FLIGHT_SPEED = 500,
     MAX_FLIGHTS = 64
 };
 
@@ -167,6 +168,20 @@ static bool install_tool_input(void)
     InterlockedExchangePointer((void *volatile *)&slots[0], (void *)tool_key_down);
     VirtualProtect(slots, 6 * sizeof(*slots), protection, &previous);
     return true;
+}
+
+extern bool write_noclip_settings(int speed, int sprint, int key, bool azerty);
+
+static int save_noclip_settings(lua_State *lua)
+{
+    if (!check_server(false) || lua_top(lua) != 4 || lua_type_of(lua, 1) != 3 ||
+        lua_type_of(lua, 2) != 3 || lua_type_of(lua, 3) != 3 || lua_type_of(lua, 4) != 1) return 0;
+    double speed = lua_number(lua, 1), sprint = lua_number(lua, 2), key = lua_number(lua, 3);
+    bool valid = speed >= 2 && speed <= MAX_FLIGHT_SPEED && sprint >= 2 && sprint <= MAX_FLIGHT_SPEED &&
+        ((key >= 'A' && key <= 'Z') || (key >= VK_F1 && key <= VK_F12)) &&
+        speed == (int)speed && sprint == (int)sprint && key == (int)key;
+    lua_push_bool(lua, valid && write_noclip_settings((int)speed, (int)sprint, (int)key, lua_boolean(lua, 4)));
+    return 1;
 }
 
 static int gravity_input(lua_State *lua)
@@ -309,7 +324,8 @@ static int flight_velocity(lua_State *lua, bool server)
     if (!disable && count == 4 && lua_type_of(lua, 2) == 3 &&
         lua_type_of(lua, 3) == 3 && lua_type_of(lua, 4) == 3) {
         velocity = (Vector){ lua_number(lua, 2), lua_number(lua, 3), lua_number(lua, 4) };
-        accepted = velocity.x * velocity.x + velocity.y * velocity.y + velocity.z * velocity.z <= 3601;
+        accepted = velocity.x * velocity.x + velocity.y * velocity.y + velocity.z * velocity.z
+            <= MAX_FLIGHT_SPEED * MAX_FLIGHT_SPEED + 1;
     }
     if ((disable || accepted) && check_server(server)) {
         SharedCharacter character = {0};
@@ -406,6 +422,13 @@ void luaL_register(lua_State *lua, const char *library, const LuaMethod *methods
 {
     if (!InitOnceExecuteOnce(&initialize_once, initialize, NULL, NULL) || !register_methods) return;
     register_methods(lua, library, methods);
+    if (motion_available && methods == (const LuaMethod *)(game + LOCAL_PLAYER_METHODS)) {
+        static const LuaMethod settings_methods[] = {
+            {"saveNoclipSettings", save_noclip_settings},
+            {NULL, NULL}
+        };
+        register_methods(lua, NULL, settings_methods);
+    }
     if (rotation_available && methods == (const LuaMethod *)(game + LOCAL_PLAYER_METHODS)) {
         static const LuaMethod rotation_methods[] = {
             {"gravityInput", gravity_input},

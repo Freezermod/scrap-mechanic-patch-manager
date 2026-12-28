@@ -1,0 +1,65 @@
+"""Installer migration and trace format checks. Run from this directory."""
+
+from contextlib import redirect_stdout
+import io
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import bullet_experiments as runtime
+import analyze_trace as trace
+
+
+class Profiles(unittest.TestCase):
+    def test_upgrade_and_restore(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            game = Path(tmp)
+            release = game / "Release"
+            modules = release / "DLLModules"
+            modules.mkdir(parents=True)
+            (release / "ScrapMechanic.exe").touch()
+            loader = release / "vcruntime140_1.dll"
+            loader.write_bytes(b"loader")
+            mode = release / "BulletExperiments.mode"
+            mode.write_text("combined\n")
+            old = modules / runtime.MODULE
+            old.write_bytes(b"previous")
+            known = runtime.digest(old)
+            (game / ".bullet-experiments.json").write_text(json.dumps([known]))
+            payload = game / "new.dll"
+            payload.write_bytes(b"current")
+            with patch.object(runtime, "supported", return_value=True), patch.multiple(
+                runtime, PAYLOAD=payload, LOADER_HASH=runtime.digest(loader),
+                PREVIOUS_RUNTIMES={known: "0.2.0"}
+            ):
+                self.assertEqual(runtime.configure(game, "status")["runtime_version"], "0.2.0")
+                runtime.configure(game, "profile", "combined")
+                with self.assertRaises(ValueError):
+                    runtime.configure(game, "profile", "performance")
+                self.assertEqual(runtime.configure(game, "enable")["profile"], "combined")
+                with self.assertRaises(ValueError):
+                    runtime.configure(game, "profile", "balanced")
+                for key in runtime.PROFILES:
+                    runtime.configure(game, "profile", key)
+                    self.assertEqual(mode.read_text(), key + "\n")
+                    self.assertEqual(runtime.configure(game, "status")["profile"], key)
+                self.assertFalse(runtime.configure(game, "disable")["enabled"])
+                self.assertFalse(old.exists() or mode.exists())
+
+    def test_residual_sign_and_truncation(self):
+        header = trace.HEADER.pack(1, trace.RECORD.size, 1, 180, 1, 8, 10000000)
+        record = trace.RECORD.pack(1, 2, 277, 100, 3, 210, 180, 3, 256, 1)
+        detail = trace.DETAIL.pack(10, 20, 10, 0, 3, -0.0, 1, *([0]*207))
+        raw = header + record + trace.COUNTERS.pack(1, 0, 0) + detail * trace.LIMIT
+        with self.assertRaises(ValueError):
+            trace.analyze(raw[:-1], 277)
+        with redirect_stdout(io.StringIO()) as out:
+            trace.analyze(raw, 277)
+        self.assertIn("(180, 3, 256, 1): 1", out.getvalue())
+        self.assertIn("median residual 3", out.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

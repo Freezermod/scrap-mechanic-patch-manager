@@ -15,3 +15,15 @@ The standard guest simulation runs up to two 25 ms ticks per rendered frame. At 
 The module verifies the frame routine before making in-memory changes. The installer adds a marked HUD block to `BasePlayer.lua` and a separate layout. **Disable** with the game closed to remove both and the module. The original Networking Fix stays independently selectable.
 
 The timing paths have been exercised in emulation. Live multiplayer behavior needs confirmation. To build from source, run `bash patches/multiplayer-sync/runtime/build.sh` with x86-64 MinGW-w64 and then `python Patch-Manager/build_patch_releases.py --patch multiplayer-sync --version 0.1.0`.
+
+## Local diagnostics
+
+To record the existing meter, enter a world and run the following command from this directory. Substitute the game folder on the machine being measured. This requires Python 3 and the installed Multiplayer Sync module.
+
+```sh
+python record_session.py --game "/path/to/Scrap Mechanic" --seconds 120
+```
+
+The CSV is created in the current directory. It contains elapsed time, local tick number, local ticks per second and available Steam network counters. The guest should leave F6 visible. Missing network readings are blank, including on the host in a local game. The recorder reads only the numeric status file. Neither positional corrections nor remote physics states are measured.
+
+For a headless timing check, build the module first and run `uv run --with unicorn python check_frame.py` here with x86-64 MinGW installed. The check verifies that the assembled frame blocks match bytes in the DLL, emulates tick accounting and collects the guest input tick numbers with a stubbed send. No network session is opened.
