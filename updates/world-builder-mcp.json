@@ -3,15 +3,21 @@
   "id": "world-builder-mcp",
   "name": "World Builder MCP (preview)",
   "description": "Build and preview worlds in 3D with World Studio, game assets and Workshop packs.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "entry_point": "world_builder_mcp.py",
   "paths": [
     "game",
     "user_data"
   ],
-  "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/world-builder-mcp-v0.3.0/world-builder-mcp-0.3.0.zip",
-  "sha256": "5e1150ec6530f59139f7e2a90c1244ca19331f154514121691d1f0cc6287d394",
+  "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/world-builder-mcp-v0.4.0/world-builder-mcp-0.4.0.zip",
+  "sha256": "2419b745897b65ca3b486ccadb98eb96269c6d8adf01139e167223f75e6c6e2c",
   "history": [
+    {
+      "version": "0.3.0",
+      "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/world-builder-mcp-v0.3.0/world-builder-mcp-0.3.0.zip",
+      "sha256": "5e1150ec6530f59139f7e2a90c1244ca19331f154514121691d1f0cc6287d394",
+      "entry_point": "world_builder_mcp.py"
+    },
     {
       "version": "0.2.1",
       "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/world-builder-mcp-v0.2.1/world-builder-mcp-0.2.1.zip",

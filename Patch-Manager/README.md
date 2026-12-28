@@ -6,7 +6,9 @@ The desktop app lists published patches and lets you download, update, enable an
 
 Install the Python dependencies in your preferred environment with `python -m pip install -r requirements.txt`. On Linux, run `python install_shortcut.py` once using the same environment. Double-click **Scrap Mechanic Patch Manager.desktop** in this folder or launch **Scrap Mechanic Patch Manager** from your applications menu. If you move the repository or change Python environments, run the shortcut installer again. The app also starts with `python patch_manager_gui.py`.
 
-Set **Game installation** to the folder containing `Release/ScrapMechanic.exe` and **User data** to the game profile folder named `User_<Steam ID>`. Changes are saved automatically in `${XDG_CONFIG_HOME:-~/.config}/scrap-mechanic-patch-manager/config.json` on Linux and `%APPDATA%/scrap-mechanic-patch-manager/config.json` on Windows. **Open config folder** opens the directory.
+Open **Folders** to edit the paths. Set **Game installation** to the folder containing `Release/ScrapMechanic.exe` and **User data** to the game profile folder named `User_<Steam ID>`. Changes are saved automatically in `${XDG_CONFIG_HOME:-~/.config}/scrap-mechanic-patch-manager/config.json` on Linux and `%APPDATA%/scrap-mechanic-patch-manager/config.json` on Windows. The **More options** menu includes **Open config folder**, **Refresh** and **Patch sources**.
+
+Press **Ctrl+F** to search names, descriptions and patch IDs. Combine the search with the status filter to narrow the list. Use **Download** if needed, then check **Enabled** to apply a patch or clear it to disable the patch.
 
 Close Scrap Mechanic before changing patches. Slim Connect Tool verifies the build and restores the stock executable when disabled. The **Scrap Mechanics MCP** toggle installs or removes the in-game **Scrap Mechanic MCP** mod. Re-enable it before opening a save that contains an **MCP Bridge**. See each project's README for its dependencies and how to activate the bridge in a world.
 
@@ -65,7 +67,7 @@ For the AppImage CLI, use `--cli refresh` for discovery, `--cli add-source URL` 
 
 ## Patch updates
 
-Use **Versions…** on a patch to see the releases listed by its configured source. The picker marks the latest and current versions. Choose a row and click **Use version** to upgrade or downgrade directly. Close the game first. An enabled patch stays enabled and a disabled patch stays disabled. The selection persists until you change it or use **Update**. **Check updates** only checks for new releases.
+Click the current version or **Choose version…** on a patch to see the releases listed by its configured source. The picker marks the latest and current versions. Choose a row and click **Use version** to upgrade or downgrade directly. Close the game first. An enabled patch stays enabled and a disabled patch stays disabled. The selection persists until you change it or use **Update**. **Check updates** only checks for new releases.
 
 The picker needs access to the source manifest. The manager verifies archive checksums before caching downloads. A source without a history lists only its latest release. The previous package remains available through **Roll back** even when the source is offline. Older managers can still use the same update URLs.
 
@@ -76,7 +78,7 @@ The equivalent commands in the AppImage are shown below. Substitute your actual 
 ./Scrap-Mechanic-Patch-Manager-x86_64.AppImage --cli --game "/path/to/Scrap Mechanic" select physics-performance 0.4.0
 ```
 
-Use **Check updates**, then **Update** on the patch you want. A failed application attempts to reapply the previous package. **Roll back** switches to the preceding cached or bundled version for the selected game installation or profile. The manager uses the bundled version as its fallback when upgrading an older installation it did not track. If an update is interrupted, run **Update** again to recover before retrying.
+Use **Check updates**, then **Update** on the patch you want. A failed application attempts to reapply the previous package. **Roll back** switches to the preceding cached or bundled version for the selected game installation or profile. The manager uses the bundled version as its fallback when upgrading an older installation it did not track. If an update is interrupted, click **Resume update** to recover before retrying.
 
 Packages are cached by version and SHA-256. A release version identifies immutable package bytes.
 
@@ -84,7 +86,7 @@ Packages are cached by version and SHA-256. A release version identifies immutab
 
 Close the game and toggle **Networking Fix** to reduce packet stalls when joining a host. The package version tracks the installer. The installer uses [Scrap-Mods Networking Fix 1.0.3](https://github.com/Scrap-Mods/networking-fix/releases/tag/v1.0.3) for game builds 0.7.3.776 and 0.7.4.778, with [SM-DLL-Injector 1.8](https://github.com/QuestionableM/SM-DLL-Injector/releases/tag/v1.8). The game's `-noinject` launch option suppresses module loading.
 
-The installer recognizes a matching manual setup. **Disable** moves `Release/DLLModules/NetworkingFix.dll` into the game's `.networking-fix` cache. **Enable** restores it from there. Existing shared loaders and other modules stay in place.
+The installer recognizes a matching manual setup. Clearing **Enabled** moves `Release/DLLModules/NetworkingFix.dll` into the game's `.networking-fix` cache. Checking **Enabled** restores it from there. Existing shared loaders and other modules stay in place.
 
 On a clean installation, the first enable downloads missing DLLs from their upstream releases and verifies SHA-256 digests. It checks the stock runtime, saves a copy as `Release/vcruntime140_1_.dll`, and installs the loader as `Release/vcruntime140_1.dll`. Disabling the last module restores the original runtime if Patch Manager installed the loader. The installer stops if it encounters an unrecognized runtime or module.
 

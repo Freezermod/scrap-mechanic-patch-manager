@@ -28,7 +28,7 @@ case "${1:-}" in
     --world-mcp) shift; exec "$python" "$projects/Patch-Manager/patch_manager.py" world-mcp "$@" ;;
     --mcp) shift; exec "$python" "$projects/Patch-Manager/patch_manager.py" mcp "$@" ;;
 esac
-export QT_QPA_PLATFORMTHEME=xdgdesktopportal
+export QT_QPA_PLATFORMTHEME="${QT_QPA_PLATFORMTHEME:-xdgdesktopportal}"
 exec "$python" "$projects/Patch-Manager/patch_manager_gui.py" "$@"
 """
 

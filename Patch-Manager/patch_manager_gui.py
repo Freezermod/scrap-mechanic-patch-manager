@@ -6,14 +6,16 @@ from pathlib import Path
 import shlex
 import sys
 
-from PySide6.QtCore import QProcess, Qt, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices, QFont, QIcon
+from PySide6.QtCore import QEvent, QProcess, Qt, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
+    QCheckBox,
     QComboBox,
     QFileDialog,
     QFrame,
     QGridLayout,
+    QGroupBox,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -21,6 +23,8 @@ from PySide6.QtWidgets import (
     QMenu,
     QPushButton,
     QScrollArea,
+    QStyle,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -39,37 +43,6 @@ MCP_CLIENTS = {
 }
 DEFAULT_KEY = "V"
 KEY_NAMES = [*("ABCDEFGHIJKLMNOPQRSTUVWXYZ"), *(f"F{i}" for i in range(1, 13))]
-STYLE = """
-QWidget { background: #181a1b; color: #f1eee8; font-size: 14px; }
-QFrame#panel { background: #222526; border: 1px solid #373b3c; border-radius: 12px; }
-QFrame#divider { background: #373b3c; }
-QLabel { background: transparent; }
-QLabel#title { font-size: 29px; font-weight: 700; }
-QLabel#section, QLabel#patchTitle { font-size: 16px; font-weight: 650; }
-QLabel#secondary, QLabel#message { color: #acb0af; font-size: 13px; }
-QLabel#error { color: #ffb3a7; font-size: 13px; }
-QLabel#state { border-radius: 7px; padding: 5px 9px; font-size: 12px; font-weight: 650; }
-QLabel#state[kind="enabled"] { background: #2c4436; color: #b2e7c6; }
-QLabel#state[kind="disabled"] { background: #343839; color: #d2d5d3; }
-QLabel#state[kind="error"] { background: #513632; color: #ffc2b9; }
-QLabel#state[kind="idle"] { background: #343839; color: #d2d5d3; }
-QComboBox, QLineEdit, QPushButton {
-    border: 1px solid #474c4d; border-radius: 8px; padding: 7px 12px;
-    min-height: 20px;
-}
-QComboBox, QLineEdit { background: #191b1c; selection-background-color: #8c5838; }
-QPushButton { background: #2c3031; font-weight: 600; }
-QPushButton:hover { background: #383d3e; }
-QLineEdit:focus, QPushButton:focus { border-color: #f3ad76; }
-QPushButton[primary="true"] { background: #f3ad76; border-color: #f3ad76; color: #251a13; }
-QPushButton[primary="true"]:hover { background: #ffc294; }
-QPushButton:disabled, QPushButton[primary="true"]:disabled, QLineEdit:disabled {
-    background: #282b2c; color: #989c9b; border-color: #3c4142;
-}
-QPushButton#configLink { border-color: transparent; background: transparent; color: #f3ad76; }
-QPushButton#configLink:hover { background: #2c3031; }
-QPushButton#configLink:focus { border-color: #f3ad76; }
-"""
 
 
 def mcp_setup_command(patch, client):
@@ -85,101 +58,99 @@ def mcp_setup_command(patch, client):
     return shlex.join([*MCP_CLIENTS[client], patch, "--", *launch])
 
 
-def refresh_style(widget):
-    widget.style().unpolish(widget)
-    widget.style().polish(widget)
-
-
-def label(text, name=None):
+def label(text):
     widget = QLabel(text)
     widget.setTextFormat(Qt.TextFormat.PlainText)
-    if name:
-        widget.setObjectName(name)
     return widget
 
 
-class PatchRow(QWidget):
-    def __init__(self, name, description):
+class ChoiceBox(QComboBox):
+    """Leave wheel scrolling to the patch list. The open popup scrolls normally."""
+
+    def wheelEvent(self, event):
+        event.ignore()
+
+
+class PatchRow(QGroupBox):
+    def __init__(self, name, description, has_source):
         super().__init__()
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(12)
-        layout.setAlignment(Qt.AlignmentFlag.AlignTop)
-
-        copy = QVBoxLayout()
-        copy.setSpacing(4)
-        copy.addWidget(label(name, "patchTitle"))
-        summary = label(description, "secondary")
-        summary.setWordWrap(True)
-        copy.addWidget(summary)
-        self.detail = label("", "secondary")
-        self.detail.setWordWrap(True)
-        self.detail.hide()
-        copy.addWidget(self.detail)
-        self.versions_button = QPushButton("Versions…")
-        self.versions_button.setAccessibleName(f"Choose a version of {name}")
-        self.versions_button.setToolTip("Choose any release listed by this patch source")
-        copy.addWidget(self.versions_button, 0, Qt.AlignmentFlag.AlignLeft)
-        layout.addLayout(copy, 1)
-
-        actions = QVBoxLayout()
-        actions.setSpacing(5)
-        self.state = label("Waiting", "state")
-        self.state.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        actions.addWidget(self.state)
-        self.button = QPushButton("Enable")
-        self.button.setAccessibleName(f"Enable {name}")
-        self.button.setMinimumWidth(100)
-        self.button.setEnabled(False)
         self.name = name
-        self.copy_layout = copy
-        actions.addWidget(self.button)
-        self.update_button = QPushButton("Update")
+        self.setAccessibleName(name)
+        self.search_text = f"{name} {description}".casefold()
+        layout = QVBoxLayout(self)
+        header = QHBoxLayout()
+        title = label(name)
+        font = title.font()
+        font.setBold(True)
+        title.setFont(font)
+        title.setWordWrap(True)
+        header.addWidget(title, 1)
+        self.button = QCheckBox("Enabled")
+        self.button.setAccessibleName(f"Enable {name}")
+        header.addWidget(self.button)
+        layout.addLayout(header)
+        self.detail = label("")
+        for line in (label(description), self.detail):
+            line.setWordWrap(True)
+            layout.addWidget(line)
+        layout.addStretch()
+        self.options = QVBoxLayout()
+        layout.addLayout(self.options)
+
+        actions = QHBoxLayout()
+        self.versions_button = QPushButton()
+        self.has_source = has_source
+        self.versions_button.setToolTip(f"Choose a published version of {name}")
+        actions.addWidget(self.versions_button)
+        self.local_version = label("")
+        actions.addWidget(self.local_version)
+        self.update_button = QPushButton()
         self.rollback_button = QPushButton("Roll back")
+        self.rollback_button.setToolTip("Restore the previous cached version")
         actions.addWidget(self.update_button)
         actions.addWidget(self.rollback_button)
+        actions.addStretch()
         layout.addLayout(actions)
+        self.status = ""
 
-    def update_status(self, result, has_path, busy, error=None):
-        if not has_path:
-            state, kind = "Choose path", "idle"
-        elif not result:
-            state, kind = ("Checking…" if busy else "Unknown"), "idle"
-        elif "error" in result:
-            state, kind = "Unavailable", "error"
-            error = result["error"]
+    def update_status(self, result, missing, busy, error=None):
+        result = result or {}
+        ready = not missing and "enabled" in result and "error" not in result
+        enabled = ready and result["enabled"]
+        version = result.get("version")
+        recovery = result.get("error", "").startswith("Update recovery pending.")
+        download = ready and not enabled and version is None
+        update = result.get("update_available")
+        if missing:
+            error = "Requires " + " and ".join(missing).lower() + "."
+        elif not ready:
+            error = result.get("error") or error or ("Checking…" if busy else "Status unknown")
         else:
-            enabled = result["enabled"]
-            state, kind = ("Enabled", "enabled") if enabled else ("Disabled", "disabled")
             error = error or result.get("native_settings_error")
-        if result and result.get("version"):
-            state += f" · {result['version']}"
-
-        self.state.setText(state)
-        self.state.setProperty("kind", kind)
-        refresh_style(self.state)
-        self.detail.setObjectName("error" if error else "secondary")
+        self.status = "Unavailable"
+        if ready:
+            self.status = "Enabled" if enabled else "Disabled"
         self.detail.setText(error or "")
         self.detail.setVisible(bool(error))
-        refresh_style(self.detail)
-
-        action = "Disable" if kind == "enabled" else "Enable"
-        self.button.setText(action)
-        self.button.setAccessibleName(f"{action} {self.name}")
-        self.button.setProperty("primary", kind == "disabled")
-        downloadable = bool(result and result.get("update_available"))
-        needs_package = bool(result and result.get("version") is None and kind == "disabled")
-        needs_recovery = bool(result and result.get("error", "").startswith("Update recovery pending."))
-        self.button.setEnabled(not busy and not needs_package and kind in ("enabled", "disabled"))
-        refresh_style(self.button)
-        self.update_button.setVisible(downloadable or needs_package or needs_recovery)
-        self.update_button.setEnabled(not busy and has_path)
-        self.update_button.setText(
-            f"Update to {result['available_version']}" if downloadable else "Download" if needs_package else "Update"
-        )
-        self.rollback_button.setVisible(bool(result and result.get("can_rollback")))
-        self.rollback_button.setEnabled(not busy and has_path)
-        self.versions_button.setEnabled(not busy and has_path and not needs_recovery)
+        self.button.setChecked(enabled)
+        self.button.setVisible(ready and not download)
+        self.button.setEnabled(not busy and ready and not download)
+        self.versions_button.setText(f"Version {version}…" if version else "Choose version…")
+        self.versions_button.setAccessibleName(f"{self.name} – {self.versions_button.text()}")
+        self.versions_button.setVisible(self.has_source and not missing)
+        self.versions_button.setEnabled(not busy and not recovery)
+        self.local_version.setVisible(not self.has_source and not missing)
+        self.local_version.setText(f"Version {version}" if version else "Local patch")
+        self.update_button.setVisible(bool(update or download or recovery))
+        self.update_button.setEnabled(not busy and not missing)
+        if recovery:
+            self.update_button.setText("Resume update")
+        elif download:
+            self.update_button.setText("Download")
+        elif update:
+            self.update_button.setText(f"Update to {result['available_version']}")
+        self.rollback_button.setVisible(bool(result.get("can_rollback")))
+        self.rollback_button.setEnabled(not busy and not missing)
 
 
 class PatchManagerWindow(QWidget):
@@ -198,9 +169,7 @@ class PatchManagerWindow(QWidget):
         self.manager_check = QProcess(self)
         self.manager_check.finished.connect(self.checked_manager)
         self.manager_check.errorOccurred.connect(self.manager_check_failed)
-        self.setMinimumWidth(650)
-        self.resize(820, 585)
-        self.setStyleSheet(STYLE)
+        self.resize(1040, 720)
 
         self.process = QProcess(self)
         self.process.finished.connect(self.finish)
@@ -211,40 +180,58 @@ class PatchManagerWindow(QWidget):
         self.path_timer.timeout.connect(self.refresh)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(28, 23, 28, 20)
-        layout.setSpacing(16)
         heading = QHBoxLayout()
-        heading.addWidget(label("Patch Manager", "title"), 1)
-        self.refresh_button = QPushButton("Refresh")
-        self.refresh_button.setToolTip("Discover new patches and refresh local status")
-        self.refresh_button.clicked.connect(lambda: self.run("refresh"))
-        heading.addWidget(self.refresh_button)
-        self.check_button = QPushButton("Check updates")
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Search patches…")
+        self.search.setAccessibleName("Search patches")
+        self.search.setClearButtonEnabled(True)
+        self.search.addAction(QIcon.fromTheme("edit-find"), QLineEdit.ActionPosition.LeadingPosition)
+        self.search.textChanged.connect(self.layout_patches)
+        QShortcut(QKeySequence.StandardKey.Find, self, self.search.setFocus)
+        heading.addWidget(self.search, 1)
+        self.status_filter = ChoiceBox()
+        self.status_filter.setAccessibleName("Filter by patch status")
+        self.status_filter.addItems(["All patches", "Enabled", "Disabled", "Updates available", "Unavailable"])
+        self.status_filter.currentIndexChanged.connect(self.layout_patches)
+        heading.addWidget(self.status_filter)
+        self.check_button = QPushButton(QIcon.fromTheme("system-software-update"), "Check updates")
         self.check_button.clicked.connect(self.check_updates)
         heading.addWidget(self.check_button)
-        self.sources_button = QPushButton("Patch sources…")
-        self.sources_button.clicked.connect(self.edit_sources)
-        heading.addWidget(self.sources_button)
+        self.folders_button = QPushButton(QIcon.fromTheme("folder"), "Folders")
+        self.folders_button.setCheckable(True)
+        heading.addWidget(self.folders_button)
+        more = QToolButton()
+        fallback = self.style().standardIcon(QStyle.StandardPixmap.SP_TitleBarMenuButton)
+        more.setIcon(QIcon.fromTheme("application-menu", fallback))
+        more.setToolTip("More options")
+        more.setAccessibleName("More options")
+        menu = QMenu(more)
+        self.refresh_button = menu.addAction("Refresh", lambda: self.run("refresh"))
+        self.sources_button = menu.addAction("Patch sources…", self.edit_sources)
+        menu.addAction("Open config folder", self.open_config)
+        more.setMenu(menu)
+        more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        heading.addWidget(more)
         layout.addLayout(heading)
 
         self.manager_banner = QWidget()
         banner = QHBoxLayout(self.manager_banner)
         banner.setContentsMargins(0, 0, 0, 0)
-        self.manager_info = label("", "secondary")
+        self.manager_info = label("")
         self.manager_info.setWordWrap(True)
         banner.addWidget(self.manager_info, 1)
         self.manager_button = QPushButton("Update and restart")
-        self.manager_button.setProperty("primary", True)
         self.manager_button.clicked.connect(self.update_manager)
         self.manager_button.setToolTip("Replace this AppImage and keep the previous version beside it")
         banner.addWidget(self.manager_button)
         self.manager_banner.hide()
         layout.addWidget(self.manager_banner)
 
-        paths, paths_layout = self.panel("Paths")
-        form = QGridLayout()
-        form.setHorizontalSpacing(12)
-        form.setVerticalSpacing(9)
+        paths = QWidget()
+        form = QGridLayout(paths)
+        form.setContentsMargins(0, 0, 0, 0)
+        paths.hide()
+        self.folders_button.toggled.connect(paths.setVisible)
         self.fields = {}
         self.browse_buttons = []
         for row, (key, name, placeholder) in enumerate((
@@ -265,28 +252,29 @@ class PatchManagerWindow(QWidget):
             self.fields[key] = field
             self.browse_buttons.append(browse)
         form.setColumnStretch(1, 1)
-        paths_layout.addLayout(form)
         layout.addWidget(paths)
+        self.setup_hint = label("Choose your game and user data folders to manage patches.")
+        layout.addWidget(self.setup_hint)
 
-        patches, self.patches_layout = self.panel("Patches")
-        scroll = QScrollArea()
-        self.patch_scroll = scroll
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setWidget(patches)
-        layout.addWidget(scroll, 1)
+        patches = QWidget()
+        self.patches_layout = QGridLayout(patches)
+        self.patches_layout.setContentsMargins(0, 0, 0, 0)
+        self.spacer_row = 0
+        self.empty = label("No matching patches. Try another search or filter.")
+        self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.patch_scroll = QScrollArea()
+        self.patch_scroll.setWidgetResizable(True)
+        self.patch_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.patch_scroll.setWidget(patches)
+        layout.addWidget(self.patch_scroll, 1)
+        self.rows = {}
         self.build_patch_rows()
-        layout.addWidget(label("Close Scrap Mechanic before changing patches.", "secondary"))
 
         footer = QHBoxLayout()
-        self.message = label("", "message")
+        self.message = label("")
         self.message.setWordWrap(True)
         footer.addWidget(self.message, 1)
-        open_config = QPushButton("Open config folder")
-        open_config.setObjectName("configLink")
-        open_config.setToolTip(str(self.settings_file.parent))
-        open_config.clicked.connect(self.open_config)
-        footer.addWidget(open_config)
+        footer.addWidget(label("Close Scrap Mechanic before changing patches."))
         layout.addLayout(footer)
 
         self.saved_settings = Settings()
@@ -299,7 +287,9 @@ class PatchManagerWindow(QWidget):
             field.setText(getattr(self.saved_settings, key))
             field.setToolTip(field.text())
             field.blockSignals(False)
+        self.folders_button.setChecked(not all(field.text() for field in self.fields.values()))
         self.render()
+        self.patch_scroll.viewport().installEventFilter(self)
         QTimer.singleShot(0, lambda: self.run("refresh"))
         if self.image:
             try:
@@ -360,19 +350,14 @@ class PatchManagerWindow(QWidget):
                                             release["version"], release["sha256"]])
 
     def build_patch_rows(self):
-        patches_layout = self.patches_layout
-        while patches_layout.count() > 1:
-            patches_layout.takeAt(1).widget().deleteLater()
+        for row in self.rows.values():
+            row.hide()
+            row.deleteLater()
         self.rows = {}
+        self.grid_items = None
         self.bullet_profile = None
-        for index, (patch, entry) in enumerate(self.patches.items()):
-            if index:
-                divider = QFrame()
-                divider.setObjectName("divider")
-                divider.setFixedHeight(1)
-                patches_layout.addWidget(divider)
-            row = PatchRow(entry["name"], entry["description"])
-            row.versions_button.setVisible(bool(entry["source"]))
+        for patch, entry in self.patches.items():
+            row = PatchRow(entry["name"], entry["description"], bool(entry["source"]))
             row.button.clicked.connect(lambda checked=False, patch=patch: self.toggle(patch))
             row.update_button.clicked.connect(lambda checked=False, patch=patch: self.run("update", patch))
             row.rollback_button.clicked.connect(lambda checked=False, patch=patch: self.run("rollback", patch))
@@ -398,30 +383,79 @@ class PatchManagerWindow(QWidget):
                     preview.clicked.connect(self.open_world_plan)
                     buttons.addWidget(preview)
                 buttons.addStretch()
-                row.copy_layout.addLayout(buttons)
+                row.options.addLayout(buttons)
             elif patch == NOCLIP:
                 key_row = QHBoxLayout()
-                key_row.addWidget(label("Toggle key", "secondary"))
-                self.noclip_key = QComboBox()
+                key_row.addWidget(label("Toggle key"))
+                self.noclip_key = ChoiceBox()
                 self.noclip_key.setAccessibleName("Noclip toggle key")
                 self.noclip_key.addItems(KEY_NAMES)
                 self.noclip_key.setCurrentText(DEFAULT_KEY)
                 self.noclip_key.currentTextChanged.connect(self.change_noclip_key)
                 key_row.addWidget(self.noclip_key)
                 key_row.addStretch()
-                row.copy_layout.addLayout(key_row)
+                row.options.addLayout(key_row)
             elif patch == BULLET_EXPERIMENTS:
                 profile_row = QHBoxLayout()
-                profile_row.addWidget(label("Profile on next game launch", "secondary"))
-                self.bullet_profile = QComboBox()
+                profile_row.addWidget(label("Profile"))
+                self.bullet_profile = ChoiceBox()
                 self.bullet_profile.setAccessibleName("Bullet profile on next game launch")
                 for key, title in BULLET_PROFILES.items():
                     self.bullet_profile.addItem(title, key)
                 self.bullet_profile.currentIndexChanged.connect(self.change_bullet_profile)
+                self.bullet_profile.setSizeAdjustPolicy(
+                    QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+                )
+                self.bullet_profile.setMinimumContentsLength(20)
+                self.bullet_profile.view().setMinimumWidth(
+                    self.bullet_profile.view().sizeHintForColumn(0) + self.fontMetrics().height() * 2
+                )
                 profile_row.addWidget(self.bullet_profile)
                 profile_row.addStretch()
-                row.copy_layout.addLayout(profile_row)
-            patches_layout.addWidget(row)
+                row.options.addLayout(profile_row)
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Type.Resize and watched is self.patch_scroll.viewport():
+            self.layout_patches()
+        return super().eventFilter(watched, event)
+
+    def layout_patches(self):
+        query = self.search.text().strip().casefold()
+        status = self.status_filter.currentText()
+        visible = []
+        for patch, row in self.rows.items():
+            if query and query not in row.search_text and query not in patch.casefold():
+                continue
+            if status == "Updates available":
+                if not self.results.get(patch, {}).get("update_available"):
+                    continue
+            elif status != "All patches" and status != row.status:
+                continue
+            visible.append(row)
+        grid = self.patches_layout
+        # Allow about 50 characters of copy per column, or enough for the widest controls.
+        width = max(self.fontMetrics().averageCharWidth() * 50,
+                    max((row.minimumSizeHint().width() for row in visible), default=0))
+        columns = 2 if self.patch_scroll.viewport().width() >= 2 * width + grid.horizontalSpacing() else 1
+        if self.grid_items == (columns, visible):
+            return
+        self.grid_items = columns, visible
+        while grid.count():
+            grid.removeWidget(grid.itemAt(0).widget())
+        hidden = set(self.rows.values()).difference(visible)
+        for row in hidden:
+            row.hide()
+        grid.setRowStretch(self.spacer_row, 0)
+        self.spacer_row = max(1, (len(visible) + columns - 1) // columns)
+        grid.setRowStretch(self.spacer_row, 1)
+        grid.setColumnStretch(0, 1)
+        grid.setColumnStretch(1, columns - 1)
+        for index, row in enumerate(visible):
+            grid.addWidget(row, index // columns, index % columns)
+            row.show()
+        if not visible:
+            grid.addWidget(self.empty, 0, 0, 1, columns)
+        self.empty.setVisible(not visible)
 
     def edit_sources(self):
         choices = {"Add a patch or catalog": None, "Manage catalogs…": "catalogs"}
@@ -461,16 +495,6 @@ class PatchManagerWindow(QWidget):
         if self.patches != patches:
             self.patches = patches
             self.build_patch_rows()
-
-    @staticmethod
-    def panel(title):
-        panel = QFrame()
-        panel.setObjectName("panel")
-        layout = QVBoxLayout(panel)
-        layout.setContentsMargins(17, 14, 17, 15)
-        layout.setSpacing(13)
-        layout.addWidget(label(title, "section"))
-        return panel, layout
 
     def current_settings(self):
         values = {}
@@ -512,9 +536,7 @@ class PatchManagerWindow(QWidget):
             self.refresh()
 
     def show_message(self, text, error=False):
-        self.message.setObjectName("error" if error else "message")
-        self.message.setText(text)
-        refresh_style(self.message)
+        self.message.setText(f"Error: {text}" if error else text)
 
     def copy_mcp_setup(self, patch, client):
         if self.save_paths() != self.saved_settings:
@@ -591,10 +613,15 @@ class PatchManagerWindow(QWidget):
         self.sources_button.setEnabled(not busy)
         for widget in (*self.fields.values(), *self.browse_buttons):
             widget.setEnabled(not busy)
+        initial_setup = not (settings.game or settings.user_data)
+        self.setup_hint.setVisible(initial_setup)
         for patch, row in self.rows.items():
-            paths_ready = all(getattr(settings, path) for path in self.patches[patch]["paths"])
-            row.update_status(self.results.get(patch), paths_ready, busy,
-                              self.action_error.get(patch))
+            missing = [self.fields[key].accessibleName() for key in self.patches[patch]["paths"]
+                       if not getattr(settings, key)]
+            row.update_status(self.results.get(patch), missing, busy, self.action_error.get(patch))
+            if initial_setup:
+                row.detail.hide()
+        self.layout_patches()
         noclip = self.results.get(NOCLIP, {})
         self.noclip_key.blockSignals(True)
         self.noclip_key.setCurrentText(noclip.get("binding", DEFAULT_KEY))
@@ -604,6 +631,7 @@ class PatchManagerWindow(QWidget):
             bullet = self.results.get(BULLET_EXPERIMENTS, {})
             self.bullet_profile.blockSignals(True)
             self.bullet_profile.setCurrentIndex(self.bullet_profile.findData(bullet.get("profile", "baseline")))
+            self.bullet_profile.setToolTip(f"Next game launch — {self.bullet_profile.currentText()}")
             self.bullet_profile.setEnabled(not busy and bullet.get("enabled", False))
             self.bullet_profile.blockSignals(False)
 
@@ -804,7 +832,6 @@ def main():
     app.setApplicationName("Scrap Mechanic Patch Manager")
     app.setDesktopFileName(APP_ID)
     app.setWindowIcon(QIcon.fromTheme("applications-games"))
-    app.setFont(QFont("Inter"))
     window = PatchManagerWindow()
     window.show()
     QTimer.singleShot(0, report_ready)

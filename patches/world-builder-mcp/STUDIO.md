@@ -8,6 +8,10 @@ For a source checkout, run this from the repository root.
 uv run --project patches/world-builder-mcp python Patch-Manager/patch_manager.py world-mcp studio
 ```
 
+Browse the library on the left. Press **Ctrl+F** to search by name, pack or ID. The toolbar holds draft, history and camera controls. **Cutaway** reveals the height selector when enabled. Press **F1** for viewport controls.
+
+Select a model in the 3D view to see its coordinates and editing tools on the right. Below the selection, use **Collections** to group models or change visibility. Open **Checks** to check overlaps or compare collections.
+
 Click the 3D view to fly with **WASD** or **ZQSD**. Forward and backward follow the viewing direction. Use **E** to climb, **C** to descend and **Shift** to move faster. Drag with the middle mouse button to look around from a fixed position. Left drag orbits, right drag pans and the wheel zooms. Double-click an object to focus.
 
 **Cutaway** hides terrain and clips objects above the chosen world height. Start at −1.1 m to look below street level. Picking follows the visible surfaces. Switching projects resets the cutaway. The MCP equivalent is `studio_render(clip_above=-1.1, hide_ground=True, ...)`. Both options only affect the preview.
