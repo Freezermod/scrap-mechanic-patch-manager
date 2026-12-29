@@ -8,6 +8,8 @@ between chassis +Z and world +Z. Above 90° the chassis is inverted. Local Y
 speed measures transverse chassis motion. Only RAILWHEEL covers the X4300's
 wooden bridge (0 < world Y < 128 m). The projected gaps test nominal geometry,
 without contact forces, wheel slip or data between samples.
+TGVTRACK summarizes 44 wheel centers every five ticks on the straight test track.
+Offsets are measured from the rail assigned to each wheel at spawn.
 """
 
 import argparse
@@ -19,7 +21,7 @@ import re
 
 TOUCH_TICKS = (120, 200, 400, 600, 800, 1000, 1200, 1240)
 BASE_TICKS = range(240, 4401, 80)
-MARKER = re.compile(r"\b(TOUCHPOSE|BASEPOSE|RAILWHEEL)\b")
+MARKER = re.compile(r"\b(TOUCHPOSE|BASEPOSE|RAILWHEEL|TGVTRACK)\b")
 
 # X4300 shape IDs in the physics-test save, ordered from lead to tail.
 # Each pair is ordered by decreasing world X on the northbound straight.
@@ -32,13 +34,25 @@ WHEEL_RADIUS = 0.375
 
 
 def parse(lines):
-    records = {"TOUCHPOSE": {}, "BASEPOSE": {}, "RAILWHEEL": {}}
+    records = {"TOUCHPOSE": {}, "BASEPOSE": {}, "RAILWHEEL": {}, "TGVTRACK": {}}
     for number, line in enumerate(lines, 1):
         match = MARKER.search(line)
         if not match:
             continue
         tag = match[1]
         fields = line[match.end():].split()
+        if tag == "TGVTRACK":
+            if len(fields) != 10:
+                raise ValueError(f"Malformed {tag} at line {number}")
+            tick = int(fields[0])
+            values = tuple(map(float, fields[1:8]))
+            outside, clear = map(int, fields[8:])
+            if (tick in records[tag] or not all(map(math.isfinite, values))
+                    or not 0 <= clear <= outside <= 44 or not 0 <= values[6] <= values[5]
+                    or values[1] > values[2] or values[3] > values[4]):
+                raise ValueError(f"Invalid {tag} at line {number}")
+            records[tag][tick] = (*values, outside, clear)
+            continue
         if len(fields) != (5 if tag == "RAILWHEEL" else 12):
             raise ValueError(f"Malformed {tag} at line {number}")
         tick, item = map(int, fields[:2])
@@ -135,6 +149,23 @@ def bridge(frames):
 def analyze(lines):
     records = parse(lines)
     touch, base, wheels = records["TOUCHPOSE"], records["BASEPOSE"], records["RAILWHEEL"]
+    track = records["TGVTRACK"]
+    if track:
+        if touch or base or wheels:
+            raise ValueError("Mixed train fixtures")
+        ticks = range(500, 881, 5)
+        if set(ticks) - track.keys():
+            raise ValueError("Incomplete TGV run")
+        samples = [track[t] for t in ticks]
+        return {
+            "fixture": "TGV", "samples": len(samples),
+            "travel_m": samples[-1][0] - samples[0][0],
+            "max_offset_mm": 1000 * max(s[5] for s in samples),
+            "rms_offset_mm": 1000 * math.hypot(*(s[6] for s in samples)) / math.sqrt(len(samples)),
+            "z_range_mm": 1000 * (max(s[4] for s in samples) - min(s[3] for s in samples)),
+            "outside_wheel_samples": sum(s[7] for s in samples),
+            "first_outside_tick": next((t for t in ticks if track[t][7]), None),
+        }
     if touch and (base or wheels):
         raise ValueError("Mixed train fixtures")
     if not (touch or base or wheels):
@@ -165,6 +196,11 @@ def analyze(lines):
 
 def report(run):
     print(f"{run['log']} ({run['fixture']})")
+    if run["fixture"] == "TGV":
+        print(f"  {run['samples']} samples per wheel, ΔX {run['travel_m']:.2f} m, "
+              f"peak offset {run['max_offset_mm']:.2f} mm, RMS {run['rms_offset_mm']:.2f} mm, "
+              f"centers >125 mm {run['outside_wheel_samples']}")
+        return
     if "chassis" in run:
         ticks = run["ticks"]
         print(f"  {len(ticks)} poses per body, ticks {ticks[0]}–{ticks[-1]}")

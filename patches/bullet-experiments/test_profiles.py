@@ -50,7 +50,10 @@ class Profiles(unittest.TestCase):
                             with self.assertRaises(ValueError):
                                 runtime.configure(game, "profile", profile)
                         runtime.configure(game, "profile", "performance")
-                self.assertEqual(runtime.configure(game, "enable")["profile"], "performance")
+                with patch.object(runtime, "PREVIOUS_RUNTIMES", {known: "0.8.0"}):
+                    self.assertEqual(runtime.configure(game, "status")["runtime_version"], "0.8.0")
+                    runtime.configure(game, "profile", "auto")
+                self.assertEqual(runtime.configure(game, "enable")["profile"], "auto")
                 with self.assertRaises(ValueError):
                     runtime.configure(game, "profile", "balanced")
                 for key in runtime.PROFILES:
@@ -59,6 +62,20 @@ class Profiles(unittest.TestCase):
                     self.assertEqual(runtime.configure(game, "status")["profile"], key)
                 self.assertFalse(runtime.configure(game, "disable")["enabled"])
                 self.assertFalse(old.exists() or mode.exists())
+                self.assertEqual(runtime.configure(game, "enable")["profile"], "parallel")
+                self.assertEqual(mode.read_text(), "parallel\n")
+
+    def test_simple_eight_trace(self):
+        header = trace.HEADER.pack(1, trace.RECORD.size, 1, 0, 1, 15, 10000000)
+        record = trace.RECORD.pack(1, 2, 180, 500, 219, 1440, 1440, 1440, 256, 0.25)
+        detail = trace.DETAIL.pack(10, 20, 10, 0, *([3]*210))
+        raw = header + record + trace.COUNTERS.pack(0, 1439, 0) + detail * trace.LIMIT
+        with redirect_stdout(io.StringIO()) as out:
+            trace.analyze(raw, 180)
+        self.assertIn("(1440, 1440, 256, 0): 1", out.getvalue())
+        self.assertIn("Median final residual 0.25", out.getvalue())
+        self.assertIn("Pass 210", out.getvalue())
+        self.assertNotIn("Pass 220", out.getvalue())
 
     def test_residual_sign_and_truncation(self):
         header = trace.HEADER.pack(1, trace.RECORD.size, 1, 180, 1, 8, 10000000)

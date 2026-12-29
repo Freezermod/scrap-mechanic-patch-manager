@@ -27,7 +27,7 @@ def analyze(raw, bodies):
             or len(raw) not in (stats, stats + LIMIT * CONTACT_STATS.size)):
         raise ValueError("Expected a complete 0.3 or later trace with per-pass diagnostics")
     visits = skipped = refreshed = eligible = 0
-    rows, curves, budgets = [], [], Counter()
+    rows, curves, budgets, final = [], [], Counter(), []
     for index in range(min(count, LIMIT)):
         record = RECORD.unpack_from(raw, HEADER.size + index * width)
         _, duration, size, _, _, _, budget, passes, mode, _ = record
@@ -43,7 +43,12 @@ def analyze(raw, bodies):
             refreshed += rounds
             eligible += seen > 0
         rows.append(detail[:4])
-        curve = detail[4:4 + passes]
+        # Larger Simple settings still use the v1 prefix of 210 samples.
+        # The record stores the actual final residual and pass count separately.
+        curve = detail[4:4 + min(passes, 210)]
+        if not math.isfinite(record[-1]):
+            raise ValueError(f"Non-finite final residual in solve {index}")
+        final.append(record[-1])
         if not all(map(math.isfinite, curve)):
             raise ValueError(f"Non-finite residual in solve {index}")
         curves.append(curve)
@@ -54,6 +59,7 @@ def analyze(raw, bodies):
     print(f"Profile {profile}, {len(rows)} solves of {bodies} bodies, {count} records overall")
     print("Whole trace (contact skips, callback skips, warm starts)", COUNTERS.unpack_from(raw, counters))
     print("Group (budget, actual passes, mode, skips within first 210 passes)", dict(budgets))
+    print(f"Median final residual {median(final):.6g}")
     print("Median rows (contact, joint, friction, rolling)", tuple(map(median, zip(*rows))))
     if visits and profile >= 14:
         print(f"Skipped {skipped}/{visits} friction indices ({100*skipped/visits:.2f}%) in {eligible} groups")

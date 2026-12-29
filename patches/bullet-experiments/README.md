@@ -2,11 +2,19 @@
 
 An independent solver patch for Scrap Mechanic 0.7.3.776. It works alongside Physics Performance 0.9.0 and 0.10.0 and intercepts the concrete Bullet solver after that patch's group dispatch.
 
-## Local builds through 0.8.0
+## Local builds through 0.9.0
 
-The private 0.8.0 AppImage carries the 0.3.0 to 0.8.0 archives. Close the game, choose a version in Physics → Solver, select a profile, and restart on a disposable single-player save. The previous selection is retained when supported. An unavailable profile resets to the callback-only default on the older builds. These are experiments. Network synchronization with a remote client remains untested.
+The private 0.9.0 AppImage carries the 0.3.0 to 0.9.0 archives. Close the game, choose a version in Physics → Solver, select a profile, and restart on a disposable single-player save. The previous selection is retained when supported. An unavailable profile resets to the callback-only default on the older builds. These are experiments. Network synchronization with a remote client remains untested.
 
-| Introduced | Profile | Passes on large groups | Approach |
+**Start with Parallel for trains.** New installations select Parallel. During an upgrade, check the profile in the manager as it keeps an existing choice such as Auto. Change the physics quality inside the game. Parallel, Auto and Traction use the native Simple settings below in 0.9.0.
+
+| Simple level | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Requested passes | 50 | 80 | 130 | 210 | 340 | 550 | 890 | 1,440 |
+
+The runtime checks the caller and settings on each group. The fixed path returns to RVA `0xa5dfc9` in the verified dispatcher. It requires a 25 ms step, mode 256, zero residual threshold and a known budget. Smart can also request 1,440 passes with mode 256 from a different site. Its shared call site uses a different mode. Smart, Advanced and unrecognized configurations use the stock group solver. Reduced-pass profiles and the other historical experiments still require Simple 4. These checks apply to Bullet Experiments independently of any other modules you enable.
+
+| Introduced | Profile | Passes on large groups at Simple 4 | Approach |
 | --- | --- | ---: | --- |
 | 0.5 | Traction | 210 | Keep the native order. Remove only friction rows with zero coefficient and no accumulated impulse after the first pass. |
 | 0.6 | Parallel | 210 | Schedule independent constraints on two threads, retaining the order for each body. |
@@ -15,19 +23,20 @@ The private 0.8.0 AppImage carries the 0.3.0 to 0.8.0 archives. Close the game, 
 | 0.7 | Momentum 120 | 120 | More aggressive estimate with gain 0.9375. |
 | 0.8 | Auto | 210 | Choose between Traction and Parallel separately for each solve. |
 
-**Start with Auto for trains.** The decision uses the contact and joint rows in a group. After the 2,048 raw row gate, at least 1,792 rows must survive the friction filter. The planner counts potential overlap on the shorter lane of each batch with at least 32 rows per lane, subtracts 160 cost units per such batch and requires 20% overlap overall. The weights are 10 per joint row, 9 per normal and 4 per friction row. These are heuristics based on single-player train measurements. A busy or unavailable helper falls back to Traction. Auto retains the stock iteration budget and does not extrapolate impulses. The older Adaptive profile still reduces the budget and skips some contacts.
+Auto remains available. Its decision uses the contact and joint rows in a group. After the 2,048 raw row gate, at least 1,792 rows must survive the friction filter. The planner counts potential overlap on the shorter lane of each batch with at least 32 rows per lane, subtracts 160 cost units per such batch and requires 20% overlap overall. The weights are 10 per joint row, 9 per normal and 4 per friction row. These are heuristics based on single-player train measurements. A busy or unavailable helper falls back to Traction. Auto retains the stock iteration budget and does not extrapolate impulses. The older Adaptive profile still reduces the budget and skips some contacts.
 
-Traction is the single-thread alternative. Both keep all 210 normal contact and joint passes. The large-group thresholds for Express are 128 bodies and 2,048 manifolds. The Momentum profiles also require 128 joints for a reduced budget. Thresholds apply per solve. Crossing them during a collision can change the response. The original timestep, residual threshold and explicit joint overrides remain in use.
+Traction is the single-thread alternative. Traction, Parallel and Auto keep the normal contact and joint pass budgets at every supported quality. The large-group thresholds for Express are 128 bodies and 2,048 manifolds. The Momentum profiles also require 128 joints for a reduced budget. Thresholds apply per solve. Crossing them during a collision can change the response. The original timestep, residual threshold and explicit joint overrides remain in use.
 
 - The friction shortcut requires the verified one-to-one ordering used by the 0.4 experiments, zero rolling rows, a positive finite normal-sized inverse diagonal and zero impulse in all four lanes of the candidate row. The friction interval stays at zero regardless of future normal load. Signed zeros can differ. All normal contacts stay in the schedule.
-- The planner uses only validated native row functions, the expected array layout, identity order and matching body IDs for friction and its normal. It activates at 2,048 total constraint rows. Pass zero runs natively. A body can appear on just one lane of any batch. The next batch starts only when both lanes finish. The worker inherits the caller's floating-point control settings, sleeps outside solves and is shared by all solver groups. Another simultaneous group can run serially. A missing plan falls back to the native pass with the selected budget and applicable friction shortcut.
+- The planner uses only validated native row functions, the expected array layout, identity order and matching body IDs for friction and its normal. The usual minimum is 2,048 total constraint rows. Parallel at Simple 5–8 also accepts 1,792–2,047 rows if at least 1,536 tasks remain after zero friction filtering. A stopped train can otherwise lose the worker as the contact count drops. This threshold is a heuristic from the long TGV fixture. Pass zero runs natively. A body can appear on just one lane of any batch. The next batch starts only when both lanes finish. The worker inherits the caller's floating-point control settings, sleeps outside solves and is shared by all solver groups. Another simultaneous group can run serially. A missing plan falls back to the native pass with the selected budget and applicable friction shortcut.
 - The predictor stores impulses after 20 passes, extrapolates the change since its last sample, projects onto joint or contact bounds and updates both bodies. The last 20 passes have no extrapolation. It needs a valid plan and history allocation. No predictor state is retained across frames. The solver does not use elapsed time to make scheduling decisions.
 - The trace retains the 0.4 layout. For profile IDs 14–19 the three counters describe friction index visits considered, omitted indices and completed parallel batches. The reported ratios exclude the first native pass. An omitted index can correspond to a friction row that would already have been skipped by the original force check. The ratio is not a time saving.
 
-Run the Python tests and the portable C checks from this folder. The prediction test needs FMA. The train analyzer accepts archived game logs with TOUCHPOSE, BASEPOSE or RAILWHEEL records.
+Run the Python tests and the portable C checks from this folder. The prediction test needs FMA. The train analyzer accepts archived game logs with TOUCHPOSE, BASEPOSE, TGVTRACK or RAILWHEEL records.
 
 ```sh
 python -m unittest discover
+cc -std=c11 -O3 -Wall -Wextra -Werror test_simple_quality.c -o /tmp/sm-quality && /tmp/sm-quality
 cc -std=c11 -O3 -ffp-contract=off -Wall -Wextra -Werror test_row_plan.c -o /tmp/sm-plan && /tmp/sm-plan
 cc -std=c11 -O3 -ffp-contract=off -Wall -Wextra -Werror test_momentum.c -o /tmp/sm-predict && /tmp/sm-predict
 python analyze_train.py --json /path/to/trial.log
@@ -65,7 +74,7 @@ With Scrap Mechanic closed, open [Patch Manager 1.8.0](https://github.com/Freeze
 | 190 solver passes | Cuts the stock 210-pass budget to 190. Loaded joints can transmit less impulse. |
 | Baseline | Uses stock solver behavior with the module installed. |
 
-The selectable profiles target the verified Simple 4 solver configuration at 25 ms, a requested budget of 210, mode 256 and zero residual threshold. Use Bullet and start in single-player. Test assemblies in a disposable world when trying reduced-pass profiles. Performance and motion depend on the scene.
+The profiles in this older release target the verified Simple 4 solver configuration at 25 ms, a requested budget of 210, mode 256 and zero residual threshold. Use Bullet and start in single-player. Test assemblies in a disposable world when trying reduced-pass profiles. Performance and motion depend on the scene.
 
 The 0.3.0 beta keeps all previously published profiles. The local Balanced prototype was withdrawn after a train lifted during testing. Upgrading from that selection switches to Combined.
 
@@ -79,7 +88,9 @@ x86_64-w64-mingw32-gcc -std=c11 -O3 -ffp-contract=off -Wall -Wextra -Werror -sha
   -o patches/bullet-experiments/runtime/BulletExperiments.dll
 ```
 
-For a manual trial, copy the module into `Release/DLLModules` in a disposable installation with SM-DLL-Injector 1.8. Set `SM_BULLET_PROFILE` to `traction`, `parallel`, `express`, `momentum`, `momentum120`, `performance`, `combined`, `all`, `callbacks`, `contact160`, `190` or `baseline` before launch. The launch setting takes precedence over the Patch Manager profile. The diagnostic values `200` and `warmstart` select a 200-pass budget or stock-budget warm starting. The module is inactive when no profile or tracing is configured.
+For a byte-for-byte rebuild of the tested 0.9.0 preview, use the same MinGW toolchain, add `--image-base,0x290b70000` to the linker options (after `--no-insert-timestamp`, separated by a comma), and name the output `high.dll` in a temporary directory. Rename that file to `BulletExperiments.dll`. This preserves the original benchmark module’s PE export name and preferred base. Its SHA-256 is `cbee14a659ff464c7acec8ea02398cf13d54cd13cb4ecde54c7e483a11470f58`.
+
+For a manual trial, copy the module into `Release/DLLModules` in a disposable installation with SM-DLL-Injector 1.8. Set `SM_BULLET_PROFILE` to `auto`, `traction`, `parallel`, `express`, `momentum`, `momentum120`, `performance`, `combined`, `all`, `callbacks`, `contact160`, `190` or `baseline` before launch. The launch setting takes precedence over the Patch Manager profile. The diagnostic values `200` and `warmstart` select a 200-pass budget or stock-budget warm starting. The module is inactive when no profile or tracing is configured.
 
 Set `SM_BULLET_TRACE=1` to record elapsed solver time, bodies, manifolds, joints, actual passes and aggregate skip counts in `Release/bullet-experiments.bin`. The trial uses per-call settings and the stock solver still honors explicit joint iteration overrides.
 
@@ -95,4 +106,4 @@ python analyze_trace.py /path/to/Release/bullet-experiments.bin --bodies 277
 
 Version 0.4.0 appends three unsigned 32-bit counters for each of the first 4,096 solves after the complete 0.3.0 data. These count eligible normal-row visits before filtering, omitted visits and index list rebuilds. Each omitted normal row also omits its paired friction row. The analyzer accepts both formats.
 
-The file is overwritten at the next traced launch. Version 0.3.0 keeps the original header, record array and counters at their original offsets. It appends details for the first 4,096 calls. Each entry contains four unsigned row counts and up to 210 single-precision residuals. A set sign bit marks a scheduled contact omission, including negative zero. The report excludes those passes when computing residual medians. Residual is a solver metric and cannot be interpreted as penetration in meters. Diagnostics are off by default.
+The file is overwritten at the next traced launch. Version 0.3.0 keeps the original header, record array and counters at their original offsets. It appends details for the first 4,096 calls. Each entry contains four unsigned row counts and up to 210 single-precision residuals. For longer solves the detail series covers the first 210 passes. The main record provides the final residual. A set sign bit marks a scheduled contact omission, including negative zero. The report excludes those passes when computing residual medians. Residual is a solver metric and cannot be interpreted as penetration in meters. Diagnostics are off by default.

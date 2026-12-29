@@ -24,12 +24,13 @@ static Byte *task_row(RowPlan *p, uint32_t i)
     return p->friction + (i - p->nc) * 0xc0;
 }
 
-static RowPlan *plan_rows(void *solver, PassState *state)
+static RowPlan *plan_rows(void *solver, PassState *state, uint32_t passes)
 {
     uint32_t nc = state->size, nj = word(solver, 0x4c), nb = word(solver, 0x0c);
     Byte *game = (Byte *)GetModuleHandleW(NULL);
     if (state->profile == AUTO_ROWS && !auto_candidate(nj, nc, state->kept)) return NULL;
-    if (!nc || !nb || nb > 8192 || nj > 32768 || nj + 2*nc < 2048 ||
+    if (!nc || !nb || nb > 8192 || nj > 32768 ||
+        !parallel_candidate(state->profile, passes, nj, nc, state->kept) ||
         pointer(solver, 0x150) != game + 0xcee2a0 || pointer(solver, 0x158) != game + 0xcee880 ||
         !pointer(solver, 0x18) || (nj && (!pointer(solver, 0x58) ||
         !pointer(solver, 0xd8) || word(solver, 0xcc) < nj))) return NULL;

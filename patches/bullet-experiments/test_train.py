@@ -52,6 +52,24 @@ class Chassis(unittest.TestCase):
                 train.analyze(lines)
 
 
+class StraightTrack(unittest.TestCase):
+    def test_wheel_summary(self):
+        logs = [f"TGVTRACK {t} {t/10} -1 0 1.11 1.12 0.005 0.003 0 0"
+                for t in range(500, 881, 5)]
+        logs[3] = "TGVTRACK 515 51.5 -1 0 1.11 1.12 0.135 0.025 2 0"
+        run = train.analyze(logs)
+        self.assertEqual(run["travel_m"], 38)
+        self.assertEqual(run["samples"], 77)
+        self.assertEqual(run["max_offset_mm"], 135)
+        self.assertEqual(run["first_outside_tick"], 515)
+        self.assertEqual(run["outside_wheel_samples"], 2)
+        self.assertAlmostEqual(run["rms_offset_mm"], ((76*9+625) / 77)**0.5)
+        for bad in (logs[1:], logs + logs, logs + touching(), logs + ["TGVTRACK 900"],
+                    logs + ["TGVTRACK 900 75 -1 0 1 1 nan 0 0 0"]):
+            with self.assertRaises(ValueError):
+                train.analyze(bad)
+
+
 class Bridge(unittest.TestCase):
     def test_observed_axle(self):
         frame = wheels(3540, 18)

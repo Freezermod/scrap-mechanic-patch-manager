@@ -12,6 +12,7 @@ typedef float (*SolvePass)(void *, int, void **, int, void **, int, void **, int
                            const void *, void *);
 
 enum {
+    FIXED_RETURN_RVA = 0xa5dfc9,
     SOLVER_VTABLE = 0xf2a7c8,
     SOLVE_SLOT = SOLVER_VTABLE + 0x10,
     PASS_SLOT = SOLVER_VTABLE + 0x58,
@@ -28,9 +29,7 @@ enum {
     CAPACITY = 1 << 20
 };
 
-typedef enum {
-    BASELINE, CAP200, CAP190, CALLBACKS, CONTACT160, WARMSTART, COMBINED, ALL_EXPERIMENTS, PERFORMANCE = 9, ADAPTIVE, TURBO, SPRINT, CONTINUOUS, TRACTION, PARALLEL_ROWS, EXPRESS, MOMENTUM, MOMENTUM120, AUTO_ROWS
-} Profile;
+#include "simple_quality.h"
 
 typedef struct {
     int64_t started, duration;
@@ -78,7 +77,7 @@ typedef struct {
 static SolveGroup original_solve;
 static SolvePass original_pass;
 static Profile selected;
-static const Byte *empty_callback;
+static const Byte *empty_callback, *fixed_return;
 static Trace *trace;
 static _Thread_local PassState *active;
 
@@ -348,7 +347,7 @@ static float pass(void *solver, int iteration, void **bodies, int nb,
         state->callbacks_ready = callbacks_are_empty(solver, joints, nj);
         if (state->profile >= PARALLEL_ROWS &&
             (!nj || state->callbacks_ready)) {
-            state->plan = plan_rows(solver, state);
+            state->plan = plan_rows(solver, state, word(info, INFO_ITERATIONS));
             if (state->plan) {
                 state->has_worker = acquire_worker();
                 if (!state->has_worker && state->profile == AUTO_ROWS) {
@@ -372,8 +371,8 @@ static float experiment(void *solver, void **bodies, int nb, void **manifolds, i
 {
     const uint32_t original = word(info, INFO_ITERATIONS);
     const uint32_t mode = word(info, INFO_MODE);
-    const Profile profile = original == 210 && mode == 256 && word(info, INFO_DT) == 0x3ccccccd &&
-        word(info, INFO_RESIDUAL_THRESHOLD) == 0 ? selected : BASELINE;
+    const Profile profile = simple_profile(selected, __builtin_return_address(0) == fixed_return,
+        original, mode, word(info, INFO_DT), word(info, INFO_RESIDUAL_THRESHOLD));
     // Keep small mechanisms at full stiffness even in the faster profile.
     const BOOL prediction = profile == MOMENTUM || profile == MOMENTUM120;
     const uint32_t budget = (profile == EXPRESS || prediction) && (nb < 128 || nm < 2048 ||
@@ -534,12 +533,14 @@ static void install(HINSTANCE module)
     const IMAGE_NT_HEADERS64 *pe = (const IMAGE_NT_HEADERS64 *)(game + dos->e_lfanew);
     if (pe->FileHeader.TimeDateStamp != 0x675841f5 || pe->OptionalHeader.SizeOfImage < 0x13e9000) return;
     const uint32_t pass_hash = fingerprint(game + PASS_RVA, 0x77c);
-    // Physics Performance 0.9.0 replaces seven residual updates in this function.
+    // Physics Performance 0.9 and 0.10 replace seven residual updates in this function.
     if ((pass_hash != 0xf6f4e941 && pass_hash != 0xe035f4b2) ||
+        fingerprint(game + 0xa5b7d0, 0x2867) != 0xdc36009a ||
         fingerprint(game + SOLVE_RVA, 0x102) != 0x2040cbf4 ||
         fingerprint(game + ITERATIONS_RVA, 0x12c) != 0x8e170e09 ||
         fingerprint(game + BODY_LOOKUP_RVA, 0x91a) != 0x6bace70b ||
         fingerprint(game + EMPTY_CALLBACK_RVA, 3) != 0x9b77e60d) return;
+    fixed_return = game + FIXED_RETURN_RVA;
     empty_callback = game + EMPTY_CALLBACK_RVA;
 
     void **solve_slot = (void **)(game + SOLVE_SLOT);

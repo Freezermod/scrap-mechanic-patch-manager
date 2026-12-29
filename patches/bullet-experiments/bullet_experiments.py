@@ -11,9 +11,10 @@ from filelock import FileLock, Timeout
 
 
 MODULE = "BulletExperiments.dll"
-RUNTIME_VERSION = "0.8.0"
+RUNTIME_VERSION = "0.9.0"
 PAYLOAD = Path(__file__).resolve().parent / "runtime" / MODULE
 PREVIOUS_RUNTIMES = {
+    "baeb60d10bc46bd7f43449f7184a7a275f75835bded81b9c64fbae7fd1c2d088": "0.8.0",
     "2bdb04a7bca643699253f9bd9f02a9415b0acf3b335bf2e8eb32abfa8360241c": "0.7.0",
     "976f6dc6324019d194c8cd9560ac8863c01eeaf3699fdbd304c756d16bdaf15b": "0.6.0",
     "46b37171baa23279aedeafa15e608ee82ad7b479cb83b9ba18420f64d2ee2108": "0.5.0",
@@ -30,11 +31,13 @@ V4_PROFILES = ("continuous", "sprint", "adaptive", "turbo", *V3_PROFILES)
 V5_PROFILES = ("traction", *V4_PROFILES)
 V6_PROFILES = ("parallel", "express", *V5_PROFILES)
 V7_PROFILES = ("momentum", "momentum120", *V6_PROFILES)
-PROFILES = ("auto", *V7_PROFILES)
-DEFAULT_PROFILE = "callbacks"
+V8_PROFILES = ("auto", *V7_PROFILES)
+PROFILES = V8_PROFILES
+DEFAULT_PROFILE = "parallel"
 LOADER_HASH = "ed379e2fe4063a2e183a6240534e684e0fa942cba061783c77be8599f5b03e64"
 PROTOTYPE_HASH = "32d27a9e814ffa0f7291b82932e407e6eaef675211ab27ffbe3c11266d36ed4f"
 REGIONS = (
+    (0xa5abd0, 0x2867, "7e3e82ac34b6dc41abdfc3600fd2de62fa84e85fbc8244f1c36a4d86b23f3bc1"),
     (0xcf0e50, 0x102, "467ad3f88e5663651414482d392775ec4b63ebfb097f7098889b2491df0141c9"),
     (0xcf14d0, 0x12c, "7ab1cc6ed0d7665973aa096e68171dc6688bab9f2d29f896f27027b790e7483c"),
     (0xcf1af0, 0x77c, "b5e924af294466df19ff3b7f039195220a75c6a666c5412eebbc022a6f0eacb5"),
@@ -124,6 +127,7 @@ def configure(game, action, profile=None):
         if profile not in PROFILES:
             raise ValueError("Choose a supported Bullet Experiments profile.")
         supported_profiles = (PROFILES if installed_version == RUNTIME_VERSION else
+                              V8_PROFILES if installed_version == "0.8.0" else
                               V7_PROFILES if installed_version == "0.7.0" else
                               V6_PROFILES if installed_version == "0.6.0" else
                               V5_PROFILES if installed_version == "0.5.0" else
