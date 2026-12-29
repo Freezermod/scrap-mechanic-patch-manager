@@ -43,7 +43,8 @@ class Profiles(unittest.TestCase):
                     for profile in set(runtime.PROFILES) - set(runtime.V3_PROFILES):
                         with self.assertRaises(ValueError):
                             runtime.configure(game, "profile", profile)
-                for version, allowed in (("0.4.0", runtime.V4_PROFILES), ("0.5.0", runtime.V5_PROFILES)):
+                for version, allowed in (("0.4.0", runtime.V4_PROFILES), ("0.5.0", runtime.V5_PROFILES),
+                                         ("0.6.0", runtime.V6_PROFILES)):
                     with patch.object(runtime, "PREVIOUS_RUNTIMES", {known: version}):
                         for profile in set(runtime.PROFILES) - set(allowed):
                             with self.assertRaises(ValueError):

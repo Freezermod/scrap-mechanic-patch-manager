@@ -2,6 +2,34 @@
 
 An independent solver patch for Scrap Mechanic 0.7.3.776. It works alongside Physics Performance 0.9.0 and intercepts the concrete Bullet solver after that patch's group dispatch.
 
+## Local builds 0.5.0, 0.6.0 and 0.7.0
+
+The private 0.7.0 AppImage carries the 0.3.0 to 0.7.0 archives. Close the game, choose a version in the Bullet row, select a profile, and restart on a disposable single-player save. The previous selection is retained when supported. An unavailable profile resets to the callback-only default on the older builds. These are experiments. Network synchronization with a remote client remains untested.
+
+| Introduced | Profile | Passes on large groups | Approach |
+| --- | --- | ---: | --- |
+| 0.5 | Traction | 210 | Keep the native order. Remove only friction rows with zero coefficient and no accumulated impulse after the first pass. |
+| 0.6 | Parallel | 210 | Schedule independent constraints on two threads, retaining the order for each body. |
+| 0.6 | Express | 150 | Use Parallel and cut the budget on large groups. |
+| 0.7 | Momentum | 150 | Estimate additional impulse changes every five passes, gain 0.5. |
+| 0.7 | Momentum 120 | 120 | More aggressive estimate with gain 0.9375. |
+
+**Use Parallel first for a train.** Traction is the single-thread alternative. Both keep all 210 normal contact and joint passes. The large-group thresholds for Express are 128 bodies and 2,048 manifolds. The Momentum profiles also require 128 joints for a reduced budget. Thresholds apply per solve. Crossing them during a collision can change the response. The original timestep, residual threshold and explicit joint overrides remain in use.
+
+- The friction shortcut requires the verified one-to-one ordering used by the 0.4 experiments, zero rolling rows, a positive finite normal-sized inverse diagonal and zero impulse in all four lanes of the candidate row. The friction interval stays at zero regardless of future normal load. Signed zeros can differ. All normal contacts stay in the schedule.
+- The planner uses only validated native row functions, the expected array layout, identity order and matching body IDs for friction and its normal. It activates at 2,048 total constraint rows. Pass zero runs natively. A body can appear on just one lane of any batch. The next batch starts only when both lanes finish. The worker inherits the caller's floating-point control settings, sleeps outside solves and is shared by all solver groups. Another simultaneous group can run serially. A missing plan falls back to the native pass with the selected budget and applicable friction shortcut.
+- The predictor stores impulses after 20 passes, extrapolates the change since its last sample, projects onto joint or contact bounds and updates both bodies. The last 20 passes have no extrapolation. It needs a valid plan and history allocation. No predictor state is retained across frames. The solver does not use elapsed time to make scheduling decisions.
+- The trace retains the 0.4 layout. For profile IDs 14–18 the three counters describe friction index visits considered, omitted indices and completed parallel batches. The reported ratios exclude the first native pass. An omitted index can correspond to a friction row that would already have been skipped by the original force check. The ratio is not a time saving.
+
+Run the Python tests and the portable C checks from this folder. The prediction test needs FMA. The train analyzer accepts archived game logs with TOUCHPOSE, BASEPOSE or RAILWHEEL records.
+
+```sh
+python -m unittest discover
+cc -std=c11 -O3 -ffp-contract=off -Wall -Wextra -Werror test_row_plan.c -o /tmp/sm-plan && /tmp/sm-plan
+cc -std=c11 -O3 -ffp-contract=off -Wall -Wextra -Werror test_momentum.c -o /tmp/sm-predict && /tmp/sm-predict
+python analyze_train.py --json /path/to/trial.log
+```
+
 ## 0.4.0 local preview
 
 Use the local preview manager to see the four additional profiles. The public manager retains the 0.3.0 profiles. Close the game, update Bullet Experiments, select a profile and restart. Test on a disposable save in single-player. Choose Performance to restore the previous 150/110 schedule. The 0.4.0 build is unpublished.
@@ -43,12 +71,12 @@ Performance spreads 40 skips across the middle passes, with all contacts enabled
 Build the module with x86-64 MinGW.
 
 ```sh
-x86_64-w64-mingw32-gcc -std=c11 -O2 -Wall -Wextra -Werror -shared -static -s \
+x86_64-w64-mingw32-gcc -std=c11 -O3 -ffp-contract=off -Wall -Wextra -Werror -shared -static -s \
   -Wl,--no-insert-timestamp patches/bullet-experiments/runtime/bullet_experiments.c \
   -o patches/bullet-experiments/runtime/BulletExperiments.dll
 ```
 
-For a manual trial, copy the module into `Release/DLLModules` in a disposable installation with SM-DLL-Injector 1.8. Set `SM_BULLET_PROFILE` to `performance`, `combined`, `all`, `callbacks`, `contact160`, `190` or `baseline` before launch. The launch setting takes precedence over the Patch Manager profile. The diagnostic values `200` and `warmstart` select a 200-pass budget or stock-budget warm starting. The module is inactive when no profile or tracing is configured.
+For a manual trial, copy the module into `Release/DLLModules` in a disposable installation with SM-DLL-Injector 1.8. Set `SM_BULLET_PROFILE` to `traction`, `parallel`, `express`, `momentum`, `momentum120`, `performance`, `combined`, `all`, `callbacks`, `contact160`, `190` or `baseline` before launch. The launch setting takes precedence over the Patch Manager profile. The diagnostic values `200` and `warmstart` select a 200-pass budget or stock-budget warm starting. The module is inactive when no profile or tracing is configured.
 
 Set `SM_BULLET_TRACE=1` to record elapsed solver time, bodies, manifolds, joints, actual passes and aggregate skip counts in `Release/bullet-experiments.bin`. The trial uses per-call settings and the stock solver still honors explicit joint iteration overrides.
 

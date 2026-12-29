@@ -29,7 +29,7 @@ enum {
 };
 
 typedef enum {
-    BASELINE, CAP200, CAP190, CALLBACKS, CONTACT160, WARMSTART, COMBINED, ALL_EXPERIMENTS, PERFORMANCE = 9, ADAPTIVE, TURBO, SPRINT, CONTINUOUS, TRACTION, PARALLEL_ROWS, EXPRESS
+    BASELINE, CAP200, CAP190, CALLBACKS, CONTACT160, WARMSTART, COMBINED, ALL_EXPERIMENTS, PERFORMANCE = 9, ADAPTIVE, TURBO, SPRINT, CONTINUOUS, TRACTION, PARALLEL_ROWS, EXPRESS, MOMENTUM, MOMENTUM120
 } Profile;
 
 typedef struct {
@@ -63,6 +63,8 @@ typedef struct {
 
 typedef struct {
     struct RowPlan *plan;
+    float *history;
+    BOOL has_worker;
     uint32_t *indices;
     uint32_t size, kept, rounds;
     ContactStats stats;
@@ -139,7 +141,8 @@ static BOOL callbacks_are_empty(void *solver, void **joints, int count)
 
 static BOOL uses_callbacks(Profile profile)
 {
-    return profile == PARALLEL_ROWS || profile == EXPRESS || profile == TRACTION || profile == CALLBACKS || profile == CONTINUOUS || profile == COMBINED || profile == ALL_EXPERIMENTS ||
+    return profile >= TRACTION || profile == CALLBACKS || profile == CONTINUOUS ||
+           profile == COMBINED || profile == ALL_EXPERIMENTS ||
            profile == PERFORMANCE || profile == ADAPTIVE || profile == TURBO || profile == SPRINT;
 }
 
@@ -157,7 +160,8 @@ static BOOL uses_warm_start(Profile profile)
 static uint32_t pass_budget(Profile profile, uint32_t original)
 {
     if (profile == CAP190 || profile == ALL_EXPERIMENTS) return 190;
-    if (profile == PERFORMANCE || profile == ADAPTIVE || profile == EXPRESS) return 150;
+    if (profile == PERFORMANCE || profile == ADAPTIVE || profile == EXPRESS || profile == MOMENTUM) return 150;
+    if (profile == MOMENTUM120) return 120;
     if (profile == TURBO || profile == SPRINT) return 105;
     if (profile == CONTINUOUS) return 90;
     if (profile == CAP200) return 200;
@@ -236,6 +240,7 @@ static BOOL zero_friction(const Byte *row)
 }
 
 #include "parallel_rows.h"
+#include "momentum.h"
 
 static void prepare_friction(PassState *state, void *solver)
 {
@@ -305,7 +310,15 @@ static float pass(void *solver, int iteration, void **bodies, int nb,
     float residual;
     if (state && state->plan && !legacy_count && iteration > 0 &&
         iteration < (int)word(info, INFO_ITERATIONS) && plan_matches(state->plan, solver)) {
-        residual = parallel_pass(state, iteration);
+        if (state->history)
+            advance_impulses(state->plan, state->history, iteration, (int)word(info, INFO_ITERATIONS));
+        if (state->has_worker) residual = parallel_pass(state, iteration);
+        else {
+            Schedule *s = &state->plan->schedule;
+            residual = solve_range(state->plan, iteration, 0, s->ends[2*s->batches-1]);
+            state->stats.visits += state->size;
+            state->stats.omitted += state->size - state->kept;
+        }
     } else if (state && state->profile >= TRACTION && iteration < (int)word(info, INFO_ITERATIONS)) {
         residual = traction_pass(state, solver, iteration, bodies, nb, manifolds, nm,
                                  joints, legacy_count, info, debug);
@@ -333,12 +346,13 @@ static float pass(void *solver, int iteration, void **bodies, int nb,
     if (state && iteration == 0 && uses_callbacks(state->profile)) {
         // Let the original path initialize any body mappings before dropping its empty calls.
         state->callbacks_ready = callbacks_are_empty(solver, joints, nj);
-        if ((state->profile == PARALLEL_ROWS || state->profile == EXPRESS) &&
+        if (state->profile >= PARALLEL_ROWS &&
             (!nj || state->callbacks_ready)) {
             state->plan = plan_rows(solver, state);
-            if (state->plan && !acquire_worker()) {
-                free(state->plan);
-                state->plan = NULL;
+            if (state->plan) {
+                state->has_worker = acquire_worker();
+                if (state->profile >= MOMENTUM && word(info, INFO_ITERATIONS) < 210)
+                    state->history = calloc(state->plan->nj + 2*state->plan->nc, sizeof(float));
             }
         }
     }
@@ -357,7 +371,8 @@ static float experiment(void *solver, void **bodies, int nb, void **manifolds, i
     const Profile profile = original == 210 && mode == 256 && word(info, INFO_DT) == 0x3ccccccd &&
         word(info, INFO_RESIDUAL_THRESHOLD) == 0 ? selected : BASELINE;
     // Keep small mechanisms at full stiffness even in the faster profile.
-    const uint32_t budget = profile == EXPRESS && (nb < 128 || nm < 2048)
+    const uint32_t budget = profile >= EXPRESS && (nb < 128 || nm < 2048 ||
+        (profile >= MOMENTUM && nj < 128))
         ? original : pass_budget(profile, original);
     const BOOL warm_start = uses_warm_start(profile);
     _Alignas(16) Byte settings[INFO_SIZE];
@@ -387,7 +402,8 @@ static float experiment(void *solver, void **bodies, int nb, void **manifolds, i
                                         info, debug, dispatcher);
     active = previous;
     if (state.plan) {
-        release_worker();
+        if (state.has_worker) release_worker();
+        free(state.history);
         free(state.plan);
     }
     if (state.indices) HeapFree(GetProcessHeap(), 0, state.indices);
@@ -449,6 +465,8 @@ static BOOL replace(void **slot, void *expected, void *replacement)
 
 static Profile parse_profile(const wchar_t *text)
 {
+    if (wcscmp(text, L"momentum") == 0) return MOMENTUM;
+    if (wcscmp(text, L"momentum120") == 0) return MOMENTUM120;
     if (wcscmp(text, L"parallel") == 0) return PARALLEL_ROWS;
     if (wcscmp(text, L"express") == 0) return EXPRESS;
     if (wcscmp(text, L"traction") == 0) return TRACTION;
