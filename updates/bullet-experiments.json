@@ -2,15 +2,57 @@
   "schema": 1,
   "id": "bullet-experiments",
   "name": "Bullet Experiments",
-  "description": "Optional solver profiles for 0.7.3.776. Performance is in beta. Test on a copy. Requires SM-DLL-Injector 1.8.",
-  "version": "0.3.0",
+  "description": "Parallel, Auto and Traction support Simple 1\u20138 on 0.7.3.776. Test on a copy. Requires SM-DLL-Injector 1.8.",
+  "version": "0.10.0",
   "entry_point": "bullet_experiments.py",
   "paths": [
     "game"
   ],
-  "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/bullet-experiments-v0.3.0/bullet-experiments-0.3.0.zip",
-  "sha256": "425a86d11550ad7607595c758182c49cf8362c137e0998639399615456ae9b51",
+  "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/bullet-experiments-v0.10.0/bullet-experiments-0.10.0.zip",
+  "sha256": "c4414842d3307bfc390c920cf417ef412aa4bc9552c4881b28576d9d2bb4449e",
   "history": [
+    {
+      "version": "0.9.0",
+      "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/bullet-experiments-v0.9.0/bullet-experiments-0.9.0.zip",
+      "sha256": "de9d6ea1065bac9eed29a24c479d29d1ee1ef523abe65bf9e910ecfac4cd0a68",
+      "entry_point": "bullet_experiments.py"
+    },
+    {
+      "version": "0.8.0",
+      "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/bullet-experiments-v0.8.0/bullet-experiments-0.8.0.zip",
+      "sha256": "dc149012d1b6ec5cccab88e283b0bd850603509bd3a6034c3a0b64c9ed43206a",
+      "entry_point": "bullet_experiments.py"
+    },
+    {
+      "version": "0.7.0",
+      "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/bullet-experiments-v0.7.0/bullet-experiments-0.7.0.zip",
+      "sha256": "f83aad5f287e90122b21ede5a99ecb39ea66a072d42470ebd0318b5f472b276c",
+      "entry_point": "bullet_experiments.py"
+    },
+    {
+      "version": "0.6.0",
+      "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/bullet-experiments-v0.6.0/bullet-experiments-0.6.0.zip",
+      "sha256": "d32bcb05b786495d581d66024d7b3c11a8f1b4c84880eaa2c8bd348864f64f37",
+      "entry_point": "bullet_experiments.py"
+    },
+    {
+      "version": "0.5.0",
+      "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/bullet-experiments-v0.5.0/bullet-experiments-0.5.0.zip",
+      "sha256": "6db50cfa9debc8f4d3bb560b14331917f40b631b85cd0f739d72b7fb639499ff",
+      "entry_point": "bullet_experiments.py"
+    },
+    {
+      "version": "0.4.0",
+      "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/bullet-experiments-v0.4.0/bullet-experiments-0.4.0.zip",
+      "sha256": "df5d7ad4bcaa3d9d5de35faee4bbe0292dee6d44449daa552e26f1715b9b422f",
+      "entry_point": "bullet_experiments.py"
+    },
+    {
+      "version": "0.3.0",
+      "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/bullet-experiments-v0.3.0/bullet-experiments-0.3.0.zip",
+      "sha256": "425a86d11550ad7607595c758182c49cf8362c137e0998639399615456ae9b51",
+      "entry_point": "bullet_experiments.py"
+    },
     {
       "version": "0.2.0",
       "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/bullet-experiments-v0.2.0/bullet-experiments-0.2.0.zip",

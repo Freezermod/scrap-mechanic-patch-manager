@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "id": "lift-performance",
+  "name": "Lift Performance (preview)",
+  "description": "Optimizes placing large creations and checking lift previews. Requires the original Lift.lua, SM-DLL-Injector 1.8 and game 0.7.3.776. Test on a copy.",
+  "version": "0.1.0",
+  "entry_point": "lift_performance.py",
+  "paths": [
+    "game"
+  ],
+  "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/lift-performance-v0.1.0/lift-performance-0.1.0.zip",
+  "sha256": "51f1eb839e9bac1e052b8851da7b949b7b025cc60ea9dcf92211b82133036df4"
+}
