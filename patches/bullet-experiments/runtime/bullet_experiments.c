@@ -30,6 +30,7 @@ enum {
 };
 
 #include "simple_quality.h"
+#include "waves.h"
 
 typedef struct {
     int64_t started, duration;
@@ -64,6 +65,11 @@ typedef struct {
     struct RowPlan *plan;
     float *history;
     struct RowWorker *worker;
+    struct RowWorker *team[WAVE_LANES-1];
+    unsigned helpers;
+#ifdef SM_COMPARE_NATIVE
+    struct NativeCheck *check;
+#endif
     uint32_t *indices;
     uint32_t size, kept, rounds;
     ContactStats stats;
@@ -183,23 +189,7 @@ static BOOL skip_contacts(Profile profile, int iteration)
     return middle < 170 && ((middle + 1) * 50 / 170 != middle * 50 / 170);
 }
 
-// Mode 256 in 0.7.3.776 uses independent index arrays. Each friction row
-// refers to the original normal row by index, so never move the rows themselves.
-static void prepare_indices(PassState *state, void *solver)
-{
-    const uint32_t n = word(solver, 0x2c);
-    if (n < 128 || n > 32768 || word(solver, 0x6c) != n || word(solver, 0x8c) ||
-        word(solver, 0xac) < n || word(solver, 0xec) < n) return;
-    const Byte *normal = pointer(solver, 0xb8), *friction = pointer(solver, 0xf8);
-    const Byte *rows = pointer(solver, 0x78);
-    if (!normal || !friction || !rows || !pointer(solver, 0x38)) return;
-    for (uint32_t i = 0; i < n; ++i) {
-        if (word(normal, 4*i) != i || word(friction, 4*i) != i ||
-            word(rows, 0xc0*i + 0xac) != i) return;
-    }
-    state->indices = HeapAlloc(GetProcessHeap(), 0, n * sizeof(uint32_t));
-    if (state->indices) state->size = n;
-}
+#include "friction.h"
 
 // Revisit all rows every sixth contact pass. Keep the first and last 20
 // iterations intact. Only omit pairs whose previous normal impulse is zero.
@@ -225,30 +215,11 @@ static BOOL reduce_contacts(PassState *state, void *solver, int iteration)
     return TRUE;
 }
 
-// A Coulomb interval [-mu*N, mu*N] is always zero for mu == 0.
-// After one native pass, a zero accumulator cannot change the velocity.
-// Keep all four lanes if any still needs an impulse correction.
-static BOOL zero_friction(const Byte *row)
-{
-    const uint32_t diagonal = word(row, 0x84);
-    if (word(row, 0x80) != 0 || diagonal < 0x00800000 || diagonal >= 0x7f800000)
-        return FALSE;
-    for (int lane = 0; lane < 4; ++lane)
-        if (word(row, 0x70 + 4*lane) & 0x7fffffff) return FALSE;
-    return TRUE;
-}
-
 #include "parallel_rows.h"
 #include "momentum.h"
-
-static void prepare_friction(PassState *state, void *solver)
-{
-    prepare_indices(state, solver);
-    const Byte *rows = pointer(solver, 0x78);
-    for (uint32_t i = 0; i < state->size; ++i) {
-        if (!zero_friction(rows + i * 0xc0)) state->indices[state->kept++] = i;
-    }
-}
+#ifdef SM_COMPARE_NATIVE
+#include "native_check.h"
+#endif
 
 static float traction_pass(PassState *state, void *solver, int iteration, void **bodies, int nb,
                            void **manifolds, int nm, void **joints, int nj, const void *info, void *debug)
@@ -302,7 +273,8 @@ static float pass(void *solver, int iteration, void **bodies, int nb,
         put_word(solver, 0x6c, state->kept);
     }
     int legacy_count = nj;
-    if (state && state->callbacks_ready && iteration > 0 && nj > 0) {
+    if (state && state->callbacks_ready && iteration > 0 && nj > 0 &&
+        (state->profile < NATIVE_ROWS || state->plan)) {
         legacy_count = 0;
         ++state->callback_passes_skipped;
     }
@@ -311,14 +283,24 @@ static float pass(void *solver, int iteration, void **bodies, int nb,
         iteration < (int)word(info, INFO_ITERATIONS) && plan_matches(state->plan, solver)) {
         if (state->history)
             advance_impulses(state->plan, state->history, iteration, (int)word(info, INFO_ITERATIONS));
-        if (state->worker) residual = parallel_pass(state, iteration);
+        if (state->helpers) {
+#ifdef SM_COMPARE_NATIVE
+            if (iteration == 1) begin_check(state, solver, info);
+#endif
+            residual = wave_pass(state, iteration);
+#ifdef SM_COMPARE_NATIVE
+            compare_native(state->check, solver, iteration, bodies, nb, manifolds,
+                           nm, joints, info, debug, residual);
+#endif
+        } else if (state->worker) residual = parallel_pass(state, iteration);
         else {
             Schedule *s = &state->plan->schedule;
             residual = solve_range(state->plan, iteration, 0, s->ends[2*s->batches-1]);
             state->stats.visits += state->size;
             state->stats.omitted += state->size - state->kept;
         }
-    } else if (state && state->profile >= TRACTION && iteration < (int)word(info, INFO_ITERATIONS)) {
+    } else if (state && state->profile >= TRACTION && state->profile < NATIVE_ROWS &&
+               iteration < (int)word(info, INFO_ITERATIONS)) {
         residual = traction_pass(state, solver, iteration, bodies, nb, manifolds, nm,
                                  joints, legacy_count, info, debug);
         if (!iteration) prepare_friction(state, solver);
@@ -347,8 +329,16 @@ static float pass(void *solver, int iteration, void **bodies, int nb,
         state->callbacks_ready = callbacks_are_empty(solver, joints, nj);
         if (state->profile >= PARALLEL_ROWS &&
             (!nj || state->callbacks_ready)) {
-            state->plan = plan_rows(solver, state, word(info, INFO_ITERATIONS));
-            if (state->plan) {
+            if (state->profile >= NATIVE_ROWS) {
+                // The first pass has established body mappings. Keep all friction
+                // rows for Native, even when their coefficient is zero.
+                if (state->profile == NATIVE_ROWS) {
+                    prepare_indices(state, solver);
+                    state->kept = state->size;
+                } else prepare_friction(state, solver);
+                prepare_team(state, solver, word(info, INFO_ITERATIONS));
+            } else state->plan = plan_rows(solver, state, word(info, INFO_ITERATIONS));
+            if (state->plan && !state->helpers) {
                 state->worker = acquire_worker(state->profile);
                 if (!state->worker && state->profile == AUTO_ROWS) {
                     free(state->plan);
@@ -406,7 +396,11 @@ static float experiment(void *solver, void **bodies, int nb, void **manifolds, i
                                         info, debug, dispatcher);
     active = previous;
     if (state.plan) {
+        if (state.helpers) release_team(&state);
         if (state.worker) release_worker(state.worker);
+#ifdef SM_COMPARE_NATIVE
+        close_check(state.check);
+#endif
         free(state.history);
         free(state.plan);
     }
@@ -469,6 +463,11 @@ static BOOL replace(void **slot, void *expected, void *replacement)
 
 static Profile parse_profile(const wchar_t *text)
 {
+    if (wcscmp(text, L"native") == 0) return NATIVE_ROWS;
+    if (wcscmp(text, L"dynamic") == 0) return DYNAMIC_ROWS;
+    if (wcscmp(text, L"parallel4") == 0) return FOUR_ROWS;
+    if (wcscmp(text, L"parallel6") == 0) return SIX_ROWS;
+    if (wcscmp(text, L"parallel8") == 0) return EIGHT_ROWS;
     if (wcscmp(text, L"auto") == 0) return AUTO_ROWS;
     if (wcscmp(text, L"momentum") == 0) return MOMENTUM;
     if (wcscmp(text, L"momentum120") == 0) return MOMENTUM120;
@@ -556,7 +555,7 @@ static void install(HINSTANCE module)
         trace = open_trace();
         if (!trace) return;
     }
-    if (selected == PARALLEL_ROWS) configure_workers();
+    if (selected == PARALLEL_ROWS || selected >= NATIVE_ROWS) configure_workers();
     const BOOL needs_pass = profile || uses_callbacks(selected) || uses_contact_schedule(selected);
     if (needs_pass && !replace(pass_slot, (void *)original_pass, (void *)pass)) return;
     if (!replace(solve_slot, (void *)original_solve, (void *)experiment) && needs_pass) {

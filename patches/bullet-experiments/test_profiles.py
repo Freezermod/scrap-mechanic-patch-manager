@@ -57,6 +57,17 @@ class Profiles(unittest.TestCase):
                     self.assertEqual(runtime.configure(game, "status")["runtime_version"], "0.9.0")
                     runtime.configure(game, "profile", "parallel")
                     runtime.configure(game, "profile", "auto")
+                with patch.object(runtime, "PREVIOUS_RUNTIMES", {known: "0.10.0"}):
+                    self.assertEqual(runtime.configure(game, "status")["runtime_version"], "0.10.0")
+                    for key in ("native", "dynamic", "parallel4", "parallel6", "parallel8"):
+                        with self.assertRaises(ValueError):
+                            runtime.configure(game, "profile", key)
+                    runtime.configure(game, "profile", "auto")
+                    with patch.object(runtime, "PAYLOAD", old):
+                        self.assertEqual(runtime.configure(game, "status")["runtime_version"], "0.10.0")
+                        with self.assertRaisesRegex(ValueError, "outdated"):
+                            runtime.configure(game, "enable")
+                    self.assertEqual(mode.read_text(), "auto\n")
                 self.assertEqual(runtime.configure(game, "enable")["profile"], "auto")
                 with self.assertRaises(ValueError):
                     runtime.configure(game, "profile", "balanced")
@@ -80,6 +91,21 @@ class Profiles(unittest.TestCase):
         self.assertIn("Median final residual 0.25", out.getvalue())
         self.assertIn("Pass 210", out.getvalue())
         self.assertNotIn("Pass 220", out.getvalue())
+
+    def test_worker_pool_trace(self):
+        record = trace.RECORD.pack(1, 2, 180, 500, 219, 340, 340, 340, 256, 0.25)
+        detail = trace.DETAIL.pack(10, 20, 10, 0, *([3]*210))
+        for profile in range(20, 25):
+            with self.subTest(profile=profile):
+                header = trace.HEADER.pack(1, trace.RECORD.size, 1, 0, 1, profile, 10000000)
+                skipped = 0 if profile == 20 else 10
+                stats = trace.CONTACT_STATS.pack(500, skipped, 1500)
+                raw = (header + record + trace.COUNTERS.pack(0, 339, 0)
+                       + detail * trace.LIMIT + stats * trace.LIMIT)
+                with redirect_stdout(io.StringIO()) as out:
+                    trace.analyze(raw, 180)
+                self.assertIn(f"Skipped {skipped}/500 friction indices", out.getvalue())
+                self.assertIn("Joined 1500 helper tasks", out.getvalue())
 
     def test_residual_sign_and_truncation(self):
         header = trace.HEADER.pack(1, trace.RECORD.size, 1, 180, 1, 8, 10000000)

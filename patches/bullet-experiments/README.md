@@ -8,6 +8,38 @@ Patch Manager 1.9.0 lists versions 0.2.0 through 0.10.0 online. Close the game, 
 
 **Start with Parallel for trains.** New installations select Parallel. During an upgrade, check the profile in the manager as it keeps an existing choice such as Auto. Change the physics quality inside the game. Parallel, Auto and Traction use the native Simple settings below starting with 0.9.0.
 
+### CPU profiles in the local 0.11.0 preview
+
+Use the matching preview manager and choose **Physics → Solver** with the game closed. The default stays **Parallel**. The previous public manager can still install its published versions. To return to the reference build, select **Parallel** and version **0.10.0** before switching back to the public manager.
+
+| Profile | Per-group ceiling, including the caller | Friction rows |
+| --- | --- | --- |
+| Native Parallel | Four, or two during overlapping solves | Keep all original rows |
+| Dynamic | Two, four or six | Same zero-friction filter as Parallel |
+| Parallel 4, 6, 8 | Requested maximum subject to available workers | Same filter as Parallel |
+
+**Native Parallel** uses the current row functions. Disable Physics Performance under **Collisions** for the game's original functions. The game still initializes the group, runs the first iteration and decides when to stop. The patch changes how later iterations are scheduled. It skips verified empty callbacks and preserves per-body order, including the shared fixed body. All five profiles retain the Simple 1–8 pass budget. Smart, Advanced and unsupported solver layouts use the game loop. Other patches can still affect simulation.
+
+**Dynamic** requests six threads for a single group with at least 340 passes, 1,024 joint rows and at least twice as many joint rows as normal contacts. Otherwise it requests four. Both adaptive profiles request two during overlapping eligible solves and for 180 ms afterwards. This is a workload heuristic. There is no feedback from the frame rate. The fixed profiles are intended for controlled comparisons. More threads can increase the longest frame times.
+
+The game already schedules independent islands. See [native thread dispatch](../physics-performance/NATIVE-THREADS.md). The new pool supplements that scheduler within large solves. The pool allows 0, 1, 3, 5 or 7 helpers across all simultaneous groups for fewer than 4, 4–7, 8–11, 12–15 or 16+ available logical CPUs respectively. An unavailable affinity mask keeps the single-helper limit. A slot remains reserved until the solve completes. No caller waits to acquire a busy slot. Capacity or validation failures fall back to fewer lanes or the game loop. A helper that is preempted during a pass can delay the entire group.
+
+The planner requires at least 128 contacts and 1,536 total rows before filtering. It partitions the ordered rows into lanes, recording each body's latest owner. A lane can start a batch once its actual predecessors have published completion. All lanes join at the end of each pass, before the maximum residual is returned. The plan and all dependencies are rebuilt for each group. The worker threads persist and sleep between groups.
+
+#### Validation
+
+Run the tests from this patch directory. [Thread accounting](profiling/README.md) measures CPU execution and run-queue delay. [Row replay](replay/README.md) compares intermediate solver state, with either generated scenes or a local capture. The pool stress test uses the production worker code with a POSIX implementation of the Win32 primitives. It covers concurrent slot claims, failed wakeups, rejected plans, friction allocation failures and reuse.
+
+```sh
+python -B -m unittest discover
+python -B -m unittest discover -s profiling
+sh tests/check_workers.sh
+```
+
+For a **diagnostic build only**, add `-DSM_COMPARE_NATIVE` to the compiler invocation below. Use a disposable solo installation. Start with no `Release/bullet-native-check.bin` file, select Native Parallel, close the game after the run, then run `python analyze_native.py /path/to/Release/bullet-native-check.bin`. Use a separate file for every run. The diagnostic DLL appends counters, and its additional work affects timing. The regular DLL contains no comparison recorder.
+
+After the first native pass, the diagnostic build samples one eligible group in 32, clones the four mutable solver arrays and runs the original pass function on that copy after each experimental pass and compares the two states. It counts differing 32-bit words in bodies, normal contacts, joints and friction, checks the peak residual bitwise and reports signed-zero differences separately. This covers the sampled iterations and arrays only. It does not prove equal trajectories, callback timing or multiplayer determinism.
+
 ### Parallel in 0.10.0
 
 Parallel now admits up to two concurrent groups to the two-thread solver if at least eight logical CPUs are available to the process. With fewer CPUs or an unknown affinity mask the original single helper remains. The second helper is created on demand. Each group owns its worker and plan until the final barrier. Another group can continue without waiting for a free worker. Auto and the reduced-pass profiles keep the existing scheduling behavior.
@@ -99,7 +131,7 @@ x86_64-w64-mingw32-gcc -std=c11 -O3 -ffp-contract=off -Wall -Wextra -Werror -sha
 
 For a byte-for-byte rebuild of the earlier 0.9.0 preview, use the same MinGW toolchain, add `--image-base,0x290b70000` to the linker options (after `--no-insert-timestamp`, separated by a comma), and name the output `high.dll` in a temporary directory. Rename that file to `BulletExperiments.dll`. This preserves the original benchmark module’s PE export name and preferred base. Its SHA-256 is `cbee14a659ff464c7acec8ea02398cf13d54cd13cb4ecde54c7e483a11470f58`.
 
-For a manual trial, copy the module into `Release/DLLModules` in a disposable installation with SM-DLL-Injector 1.8. Set `SM_BULLET_PROFILE` to `auto`, `traction`, `parallel`, `express`, `momentum`, `momentum120`, `performance`, `combined`, `all`, `callbacks`, `contact160`, `190` or `baseline` before launch. The launch setting takes precedence over the Patch Manager profile. The diagnostic values `200` and `warmstart` select a 200-pass budget or stock-budget warm starting. The module is inactive when no profile or tracing is configured.
+For a manual trial, copy the module into `Release/DLLModules` in a disposable installation with SM-DLL-Injector 1.8. Set `SM_BULLET_PROFILE` to `native`, `dynamic`, `parallel4`, `parallel6`, `parallel8`, `auto`, `traction`, `parallel`, `express`, `momentum`, `momentum120`, `performance`, `combined`, `all`, `callbacks`, `contact160`, `190` or `baseline` before launch. The launch setting takes precedence over the Patch Manager profile. The diagnostic values `200` and `warmstart` select a 200-pass budget or stock-budget warm starting. The module is inactive when no profile or tracing is configured.
 
 Set `SM_BULLET_TRACE=1` to record elapsed solver time, bodies, manifolds, joints, actual passes and aggregate skip counts in `Release/bullet-experiments.bin`. The trial uses per-call settings and the stock solver still honors explicit joint iteration overrides.
 

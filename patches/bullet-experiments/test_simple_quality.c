@@ -8,9 +8,10 @@ int main(void)
     const uint32_t tick = 0x3ccccccd;
     for (unsigned i = 0; i < sizeof levels / sizeof *levels; ++i) {
         uint32_t n = levels[i];
-        for (Profile p = BASELINE; p <= AUTO_ROWS; ++p) {
+        for (Profile p = BASELINE; p <= EIGHT_ROWS; ++p) {
             if (p == 8) continue;
-            int allowed = n == 210 || p == PARALLEL_ROWS || p == TRACTION || p == AUTO_ROWS;
+            int allowed = n == 210 || p == PARALLEL_ROWS || p == TRACTION ||
+                          p == AUTO_ROWS || p >= NATIVE_ROWS;
             assert(simple_profile(p, 1, n, 256, tick, 0) == (allowed ? p : BASELINE));
             assert(simple_profile(p, 0, n, 256, tick, 0) == BASELINE);
             assert(simple_profile(p, 1, n, 0x315, tick, 0) == BASELINE);
@@ -30,5 +31,9 @@ int main(void)
     assert(parallel_candidate(PARALLEL_ROWS, 340, 1024, 384, 128));
     assert(!parallel_candidate(PARALLEL_ROWS, 340, 1023, 384, 129));
     assert(!parallel_candidate(PARALLEL_ROWS, 340, 1024, 384, 127));
+    for (Profile p = NATIVE_ROWS; p <= EIGHT_ROWS; ++p) {
+        assert(parallel_candidate(p, 50, 1024, 256, 0));
+        assert(!parallel_candidate(p, 50, 1023, 256, 256));
+    }
     puts("Simple quality selection passed.");
 }

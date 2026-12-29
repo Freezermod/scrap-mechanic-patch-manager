@@ -11,9 +11,10 @@ from filelock import FileLock, Timeout
 
 
 MODULE = "BulletExperiments.dll"
-RUNTIME_VERSION = "0.10.0"
+RUNTIME_VERSION = "0.11.0"
 PAYLOAD = Path(__file__).resolve().parent / "runtime" / MODULE
 PREVIOUS_RUNTIMES = {
+    "354e4c2a0c15c8dff3c2418061eb702362ecc7da89130ce681f41ccc5765f8c6": "0.10.0",
     "cbee14a659ff464c7acec8ea02398cf13d54cd13cb4ecde54c7e483a11470f58": "0.9.0",
     "baeb60d10bc46bd7f43449f7184a7a275f75835bded81b9c64fbae7fd1c2d088": "0.8.0",
     "2bdb04a7bca643699253f9bd9f02a9415b0acf3b335bf2e8eb32abfa8360241c": "0.7.0",
@@ -33,7 +34,7 @@ V5_PROFILES = ("traction", *V4_PROFILES)
 V6_PROFILES = ("parallel", "express", *V5_PROFILES)
 V7_PROFILES = ("momentum", "momentum120", *V6_PROFILES)
 V8_PROFILES = ("auto", *V7_PROFILES)
-PROFILES = V8_PROFILES
+PROFILES = ("native", "dynamic", "parallel4", "parallel6", "parallel8", *V8_PROFILES)
 DEFAULT_PROFILE = "parallel"
 LOADER_HASH = "ed379e2fe4063a2e183a6240534e684e0fa942cba061783c77be8599f5b03e64"
 PROTOTYPE_HASH = "32d27a9e814ffa0f7291b82932e407e6eaef675211ab27ffbe3c11266d36ed4f"
@@ -112,7 +113,9 @@ def configure(game, action, profile=None):
     loaded = loader.is_file() and digest(loader) == LOADER_HASH
     selected = mode.read_text().strip() if mode.is_file() else None
     current_payload = digest(PAYLOAD) if installed else None
-    installed_version = RUNTIME_VERSION if installed and installed == current_payload else PREVIOUS_RUNTIMES.get(installed)
+    installed_version = PREVIOUS_RUNTIMES.get(installed)
+    if installed and not installed_version and installed == current_payload:
+        installed_version = RUNTIME_VERSION
     if action == "status":
         return {"enabled": bool(installed and installed != PROTOTYPE_HASH and valid and loaded),
                 "supported": valid, "loader_installed": loaded,
@@ -128,7 +131,7 @@ def configure(game, action, profile=None):
         if profile not in PROFILES:
             raise ValueError("Choose a supported Bullet Experiments profile.")
         supported_profiles = (PROFILES if installed_version == RUNTIME_VERSION else
-                              V8_PROFILES if installed_version in ("0.8.0", "0.9.0") else
+                              V8_PROFILES if installed_version in ("0.8.0", "0.9.0", "0.10.0") else
                               V7_PROFILES if installed_version == "0.7.0" else
                               V6_PROFILES if installed_version == "0.6.0" else
                               V5_PROFILES if installed_version == "0.5.0" else
@@ -141,6 +144,8 @@ def configure(game, action, profile=None):
     else:
         payload = PAYLOAD.read_bytes()
         fingerprint = hashlib.sha256(payload).hexdigest()
+        if fingerprint in PREVIOUS_RUNTIMES:
+            raise ValueError(f"Rebuild or reinstall Bullet Experiments {RUNTIME_VERSION}. The bundled DLL is outdated.")
         if installed != fingerprint:
             module.parent.mkdir(exist_ok=True)
             write(record, json.dumps([fingerprint] + ([installed] if installed else [])).encode())

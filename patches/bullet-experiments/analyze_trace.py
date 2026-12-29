@@ -63,7 +63,9 @@ def analyze(raw, bodies):
     print("Median rows (contact, joint, friction, rolling)", tuple(map(median, zip(*rows))))
     if visits and profile >= 14:
         print(f"Skipped {skipped}/{visits} friction indices ({100*skipped/visits:.2f}%) in {eligible} groups")
-        if profile in (15, 16, 17, 18, 19):
+        if 20 <= profile <= 24:
+            print(f"Joined {refreshed} helper tasks")
+        elif profile in (15, 16, 17, 18, 19):
             print(f"Joined {refreshed} parallel batches")
     elif visits:
         print(f"Filtered {skipped}/{visits} contact pairs across passes ({100*skipped/visits:.2f}%), "
