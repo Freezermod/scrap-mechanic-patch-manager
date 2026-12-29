@@ -28,11 +28,12 @@ static RowPlan *plan_rows(void *solver, PassState *state)
 {
     uint32_t nc = state->size, nj = word(solver, 0x4c), nb = word(solver, 0x0c);
     Byte *game = (Byte *)GetModuleHandleW(NULL);
+    if (state->profile == AUTO_ROWS && !auto_candidate(nj, nc, state->kept)) return NULL;
     if (!nc || !nb || nb > 8192 || nj > 32768 || nj + 2*nc < 2048 ||
         pointer(solver, 0x150) != game + 0xcee2a0 || pointer(solver, 0x158) != game + 0xcee880 ||
         !pointer(solver, 0x18) || (nj && (!pointer(solver, 0x58) ||
         !pointer(solver, 0xd8) || word(solver, 0xcc) < nj))) return NULL;
-    // Only the verified stock and Physics Performance 0.9.0 kernels are
+    // Only the verified stock and Physics Performance 0.9/0.10 kernels are
     // known to operate exclusively on this row and its two solver bodies.
     uint32_t generic = fingerprint(game + 0xcee2a0, 0x15e);
     uint32_t contact = fingerprint(game + 0xcee880, 0x104);
@@ -72,6 +73,7 @@ static RowPlan *plan_rows(void *solver, PassState *state)
         if (lane < 0) goto fail;
         assignment[i] = (uint32_t)lane;
     }
+    if (state->profile == AUTO_ROWS && !auto_profitable(s)) goto fail;
     uint32_t cursor[MAX_LANES] = {0};
     for (uint32_t k = 1; k < 2*s->batches; ++k) {
         cursor[k] = s->ends[k-1];
@@ -213,7 +215,7 @@ static float parallel_pass(PassState *state, int iteration)
     for (uint32_t k = 0; k < 2*s->batches; k += 2) {
         uint32_t mid = s->ends[k], end = s->ends[k+1];
         float local;
-        if (mid - start < 32 || end - mid < 32) {
+        if (mid - start < MIN_LANE_ROWS || end - mid < MIN_LANE_ROWS) {
             local = solve_range(p, iteration, start, end);
         } else {
             worker.begin = mid;

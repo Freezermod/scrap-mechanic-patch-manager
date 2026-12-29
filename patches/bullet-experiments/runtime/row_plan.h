@@ -5,7 +5,7 @@
 
 #include <stdint.h>
 
-enum { MAX_BATCHES = 256, MAX_LANES = 2 * MAX_BATCHES, LANE_WEIGHT = 2400 };
+enum { MAX_BATCHES = 256, MAX_LANES = 2 * MAX_BATCHES, LANE_WEIGHT = 2400, MIN_LANE_ROWS = 32 };
 
 typedef struct {
     uint32_t batches, weights[MAX_LANES], ends[MAX_LANES];
@@ -33,6 +33,29 @@ static int assign_lane(Schedule *s, uint32_t *last, uint32_t a, uint32_t b, uint
         return (int)lane;
     }
     return -1;
+}
+
+// Auto counts actual tasks after removing zero friction. A group with many
+// inert rows can otherwise reach the raw 2048-row gate without enough work.
+static int auto_candidate(uint32_t joints, uint32_t contacts, uint32_t kept)
+{
+    return joints + contacts + kept >= 1792;
+}
+
+// Call before converting lane lengths to prefix sums. Only the shorter
+// lane can hide work. Charge for each handoff and require at least a fifth
+// of the remaining cost to overlap. Costs use assign_lane units, never time.
+static int auto_profitable(const Schedule *s)
+{
+    uint32_t total = 0, overlap = 0;
+    for (uint32_t k = 0; k < 2*s->batches; k += 2) {
+        uint32_t a = s->weights[k], b = s->weights[k+1];
+        total += a + b;
+        if (s->ends[k] < MIN_LANE_ROWS || s->ends[k+1] < MIN_LANE_ROWS) continue;
+        uint32_t shorter = a < b ? a : b;
+        if (shorter > 160) overlap += shorter - 160;
+    }
+    return total && 5*overlap >= total;
 }
 
 #endif

@@ -46,6 +46,28 @@ static void check_graph(uint32_t bodies, uint32_t rows)
 
 int main(void)
 {
+    assert(!auto_candidate(884, 587, 42));
+    assert(auto_candidate(1182, 652, 61));
+    assert(!auto_candidate(1000, 750, 41));
+    assert(auto_candidate(1000, 750, 42));
+    Schedule sample = {0};
+    assert(!auto_profitable(&sample));
+    sample.batches = 1;
+    sample.ends[0] = 210;
+    sample.weights[0] = 2100;
+    assert(!auto_profitable(&sample));
+    sample.ends[1] = 40;
+    sample.weights[1] = 400;
+    assert(!auto_profitable(&sample));
+    sample.ends[1] = 210;
+    sample.weights[1] = 2100;
+    assert(auto_profitable(&sample));
+    sample.batches = 5;
+    for (unsigned k = 2; k < 10; k += 2) {
+        sample.ends[k] = 230;
+        sample.weights[k] = 2300;
+    }
+    assert(!auto_profitable(&sample));
     Schedule s = {0};
     uint32_t last[4] = {0};
     assert(assign_lane(&s, last, 0, 1, 10) == 0);

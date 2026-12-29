@@ -11,9 +11,10 @@ from filelock import FileLock, Timeout
 
 
 MODULE = "BulletExperiments.dll"
-RUNTIME_VERSION = "0.7.0"
+RUNTIME_VERSION = "0.8.0"
 PAYLOAD = Path(__file__).resolve().parent / "runtime" / MODULE
 PREVIOUS_RUNTIMES = {
+    "2bdb04a7bca643699253f9bd9f02a9415b0acf3b335bf2e8eb32abfa8360241c": "0.7.0",
     "976f6dc6324019d194c8cd9560ac8863c01eeaf3699fdbd304c756d16bdaf15b": "0.6.0",
     "46b37171baa23279aedeafa15e608ee82ad7b479cb83b9ba18420f64d2ee2108": "0.5.0",
     "9adeab0caef39a40c46ca3e7a5c2f44ae983e25121a57f23403737da3c2c811b": "0.4.0",
@@ -28,7 +29,8 @@ V3_PROFILES = ("performance", *V2_PROFILES)
 V4_PROFILES = ("continuous", "sprint", "adaptive", "turbo", *V3_PROFILES)
 V5_PROFILES = ("traction", *V4_PROFILES)
 V6_PROFILES = ("parallel", "express", *V5_PROFILES)
-PROFILES = ("momentum", "momentum120", *V6_PROFILES)
+V7_PROFILES = ("momentum", "momentum120", *V6_PROFILES)
+PROFILES = ("auto", *V7_PROFILES)
 DEFAULT_PROFILE = "callbacks"
 LOADER_HASH = "ed379e2fe4063a2e183a6240534e684e0fa942cba061783c77be8599f5b03e64"
 PROTOTYPE_HASH = "32d27a9e814ffa0f7291b82932e407e6eaef675211ab27ffbe3c11266d36ed4f"
@@ -122,6 +124,7 @@ def configure(game, action, profile=None):
         if profile not in PROFILES:
             raise ValueError("Choose a supported Bullet Experiments profile.")
         supported_profiles = (PROFILES if installed_version == RUNTIME_VERSION else
+                              V7_PROFILES if installed_version == "0.7.0" else
                               V6_PROFILES if installed_version == "0.6.0" else
                               V5_PROFILES if installed_version == "0.5.0" else
                               V4_PROFILES if installed_version == "0.4.0" else

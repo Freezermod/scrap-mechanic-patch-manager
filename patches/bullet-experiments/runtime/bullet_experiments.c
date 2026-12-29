@@ -29,7 +29,7 @@ enum {
 };
 
 typedef enum {
-    BASELINE, CAP200, CAP190, CALLBACKS, CONTACT160, WARMSTART, COMBINED, ALL_EXPERIMENTS, PERFORMANCE = 9, ADAPTIVE, TURBO, SPRINT, CONTINUOUS, TRACTION, PARALLEL_ROWS, EXPRESS, MOMENTUM, MOMENTUM120
+    BASELINE, CAP200, CAP190, CALLBACKS, CONTACT160, WARMSTART, COMBINED, ALL_EXPERIMENTS, PERFORMANCE = 9, ADAPTIVE, TURBO, SPRINT, CONTINUOUS, TRACTION, PARALLEL_ROWS, EXPRESS, MOMENTUM, MOMENTUM120, AUTO_ROWS
 } Profile;
 
 typedef struct {
@@ -351,7 +351,11 @@ static float pass(void *solver, int iteration, void **bodies, int nb,
             state->plan = plan_rows(solver, state);
             if (state->plan) {
                 state->has_worker = acquire_worker();
-                if (state->profile >= MOMENTUM && word(info, INFO_ITERATIONS) < 210)
+                if (!state->has_worker && state->profile == AUTO_ROWS) {
+                    free(state->plan);
+                    state->plan = NULL;
+                } else if ((state->profile == MOMENTUM || state->profile == MOMENTUM120) &&
+                    word(info, INFO_ITERATIONS) < 210)
                     state->history = calloc(state->plan->nj + 2*state->plan->nc, sizeof(float));
             }
         }
@@ -371,8 +375,9 @@ static float experiment(void *solver, void **bodies, int nb, void **manifolds, i
     const Profile profile = original == 210 && mode == 256 && word(info, INFO_DT) == 0x3ccccccd &&
         word(info, INFO_RESIDUAL_THRESHOLD) == 0 ? selected : BASELINE;
     // Keep small mechanisms at full stiffness even in the faster profile.
-    const uint32_t budget = profile >= EXPRESS && (nb < 128 || nm < 2048 ||
-        (profile >= MOMENTUM && nj < 128))
+    const BOOL prediction = profile == MOMENTUM || profile == MOMENTUM120;
+    const uint32_t budget = (profile == EXPRESS || prediction) && (nb < 128 || nm < 2048 ||
+        (prediction && nj < 128))
         ? original : pass_budget(profile, original);
     const BOOL warm_start = uses_warm_start(profile);
     _Alignas(16) Byte settings[INFO_SIZE];
@@ -465,6 +470,7 @@ static BOOL replace(void **slot, void *expected, void *replacement)
 
 static Profile parse_profile(const wchar_t *text)
 {
+    if (wcscmp(text, L"auto") == 0) return AUTO_ROWS;
     if (wcscmp(text, L"momentum") == 0) return MOMENTUM;
     if (wcscmp(text, L"momentum120") == 0) return MOMENTUM120;
     if (wcscmp(text, L"parallel") == 0) return PARALLEL_ROWS;
