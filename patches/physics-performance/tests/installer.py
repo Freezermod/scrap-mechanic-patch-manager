@@ -6,7 +6,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from physics_performance import MODULE, REGIONS, configure
+from physics_performance import MODULE, REGIONS, RUNTIME_VERSION, configure
 
 
 def reject(action):
@@ -31,9 +31,10 @@ with tempfile.TemporaryDirectory() as root:
     assert not configure(game, "status")["enabled"]
     reject("enable")
     shutil.copyfile(source / loader.name, loader)
+    assert configure(game, "enable")["runtime_version"] == RUNTIME_VERSION
     assert configure(game, "enable")["enabled"]
-    assert configure(game, "enable")["enabled"]
-    assert configure(game, "status")["enabled"]
+    status = configure(game, "status")
+    assert status["enabled"] and status["runtime_version"] == RUNTIME_VERSION
     for offset, size, _ in REGIONS:
         with exe.open("r+b") as stream:
             position = offset + size // 2

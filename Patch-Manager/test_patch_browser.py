@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from patch_manager_gui import QApplication, MCP, NOCLIP, PatchManagerWindow, WORLD_MCP
+from patch_manager_gui import QApplication, BULLET_EXPERIMENTS, MCP, NOCLIP, PatchManagerWindow, WORLD_MCP
 
 
 class PatchBrowserTests(unittest.TestCase):
@@ -68,6 +68,147 @@ class PatchBrowserTests(unittest.TestCase):
         self.assertFalse(row.button.isVisible())
         self.assertEqual(row.update_button.text(), "Download")
 
+    def test_physics_tabs_keep_independent_versions_and_toggles(self):
+        self.load_status()
+        window = self.window
+        window.results[BULLET_EXPERIMENTS].update(enabled=True, profile="parallel", runtime_version="0.6.0")
+        window.results["water-performance"].update(update_available=True, available_version="1.1")
+        window.render()
+        tabs = window.physics.tabs
+        labels = ["Solver", "Collisions", "Water"]
+        if "lift-performance" in window.rows:
+            labels.append("Lift")
+        self.assertEqual([tabs.tabText(i) for i in range(tabs.count())], labels)
+        self.assertIn(f"1 of {len(labels)} enabled", window.physics.title())
+        self.assertFalse(tabs.tabIcon(2).isNull())
+        self.assertTrue(window.bullet_profile.isVisible())
+        self.assertTrue(window.rows["renderer-performance"].isVisible())
+        for key in (BULLET_EXPERIMENTS, "physics-performance", "water-performance"):
+            row = window.rows[key]
+            self.assertEqual(window.patches_layout.indexOf(row), -1)
+            tabs.setCurrentWidget(row)
+            self.assertTrue(row.isVisible())
+            with patch.object(window, "run") as run:
+                row.versions_button.click()
+                run.assert_called_once_with("versions", key)
+                run.reset_mock()
+                row.button.click()
+                run.assert_called_once_with("disable" if key == BULLET_EXPERIMENTS else "enable", key)
+        window.build_patch_rows()
+        window.render()
+        self.assertTrue(window.rows["water-performance"].isVisible())
+
+    def test_parallel_groups_and_lift(self):
+        self.load_status()
+        window = self.window
+        window.results[BULLET_EXPERIMENTS].update(enabled=True, profile="parallel", runtime_version="0.10.0")
+        window.render()
+        self.assertIn("two groups", window.bullet_quality.text())
+        if "lift-performance" in window.rows:
+            window.search.setText("lift")
+            row = window.rows["lift-performance"]
+            self.assertIs(window.physics.tabs.currentWidget(), row)
+            with patch.object(window, "run") as run:
+                row.button.click()
+                run.assert_called_once_with("enable", "lift-performance")
+
+    def test_filters_target_individual_physics_modules(self):
+        self.load_status()
+        window = self.window
+        window.results["water-performance"].update(enabled=True)
+        window.results["physics-performance"].update(update_available=True, available_version="1.1")
+        window.render()
+        tabs = window.physics.tabs
+        for query, status, expected in (
+            ("momentum", "All patches", BULLET_EXPERIMENTS),
+            ("water", "Enabled", "water-performance"),
+            ("physics", "Updates available", "physics-performance"),
+            ("solver", "Enabled", None),
+            ("collisions", "Disabled", "physics-performance"),
+        ):
+            with self.subTest(query=query, status=status):
+                window.search.setText(query)
+                window.status_filter.setCurrentText(status)
+                self.assertEqual(window.physics.isVisible(), expected is not None)
+                if expected:
+                    self.assertTrue(window.rows[expected].isVisible())
+                    self.assertEqual(sum(tabs.isTabVisible(i) for i in range(tabs.count())), 1)
+        window.search.clear()
+        window.status_filter.setCurrentText("All patches")
+        self.assertTrue(all(tabs.isTabVisible(i) for i in range(tabs.count())))
+
+    def test_reduced_pass_filter_never_writes_or_hides_active_profile(self):
+        self.load_status()
+        window = self.window
+        box = window.bullet_profile
+        bullet = window.results[BULLET_EXPERIMENTS]
+        with patch.object(window, "run") as run:
+            bullet.update(enabled=True, runtime_version="0.8.0", profile="parallel")
+            window.render()
+            def visible_count():
+                return sum(not box.view().isRowHidden(i) for i in range(box.count()))
+
+            self.assertEqual(visible_count(), 5)
+            self.assertFalse(box.model().item(box.findData("sprint")).isEnabled())
+            window.reduced_passes.setChecked(True)
+            self.assertFalse(box.view().isRowHidden(box.findData("sprint")))
+            bullet.update(profile="momentum")
+            window.render()
+            window.reduced_passes.setChecked(False)
+            self.assertEqual(box.currentData(), "momentum")
+            self.assertEqual(visible_count(), 6)
+            run.assert_not_called()
+
+    def test_bullet_profiles_follow_installed_runtime_after_rollback(self):
+        self.load_status()
+        window = self.window
+        profile = window.bullet_profile
+        bullet = window.results[BULLET_EXPERIMENTS]
+        bullet.update(enabled=True, version="0.9.0", profile="baseline")
+        with patch.object(window, "run") as run:
+            window.reduced_passes.setChecked(True)
+            for minor in (9, 8, 7, 6, 1, 9):
+                bullet.update(runtime_version=f"0.{minor}.0")
+                window.render()
+                for key, required in (("auto", 8), ("momentum", 7), ("parallel", 6),
+                                      ("combined", 2), ("all", 2), ("baseline", 1)):
+                    item = profile.model().item(profile.findData(key))
+                    self.assertIsNotNone(item, key)
+                    self.assertEqual(item.isEnabled(), minor >= required, key)
+            run.assert_not_called()
+            profile.setCurrentIndex(profile.findData("auto"))
+            run.assert_called_once_with("profile", BULLET_EXPERIMENTS, key="auto")
+
+    def test_native_pass_count_follows_profile_and_active_runtime(self):
+        self.load_status()
+        window = self.window
+        box = window.bullet_profile
+        bullet = window.results[BULLET_EXPERIMENTS]
+        self.assertEqual(box.itemData(0), "parallel")
+        self.assertFalse(window.bullet_quality.isVisible())
+        with patch.object(window, "run") as run:
+            bullet.update(enabled=True, version="0.9.0", runtime_version="0.9.0")
+            for index in range(box.count()):
+                key = box.itemData(index)
+                bullet.update(profile=key)
+                window.render()
+                self.assertEqual(box.currentData(), key)
+                self.assertTrue(window.bullet_quality.isVisible())
+                hint = window.bullet_quality.text()
+                self.assertIn(hint, box.model().item(index).toolTip())
+                if key in ("parallel", "auto", "traction"):
+                    self.assertIn("Simple 1–8", hint)
+                    self.assertIn("native", hint)
+                    self.assertNotIn("210", box.currentText() + hint)
+                elif key != "baseline":
+                    self.assertIn("Simple 4 only", hint)
+            for key in ("parallel", "auto", "traction"):
+                bullet.update(runtime_version="0.8.0", profile=key)
+                window.render()
+                self.assertIn("Simple 4 only", window.bullet_quality.text())
+                self.assertIn("210", window.bullet_quality.text())
+            run.assert_not_called()
+
     def test_reflow_and_wrapping_after_status_arrives(self):
         window = self.window
         window.resize(1400, 650)
@@ -100,8 +241,6 @@ class PatchBrowserTests(unittest.TestCase):
     def test_wheel_over_profile_scrolls_patches_without_switching(self):
         from PySide6.QtCore import QPoint
         from PySide6.QtTest import QTest
-        from patch_manager_gui import BULLET_EXPERIMENTS
-
         self.load_status()
         window = self.window
         if BULLET_EXPERIMENTS not in window.rows:

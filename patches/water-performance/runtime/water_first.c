@@ -1,76 +1,32 @@
-
 #include <windows.h>
 #include <stdint.h>
 #include <string.h>
-#include <xmmintrin.h>
+#include "first_query.h"
 
 enum { QUERY_RVA = 0x5f2630, CALL_RVA = 0x6bcd69 };
-
-typedef struct Node {
-    float min[4];
-    float max[4];
-    uint64_t reserved;
-    union {
-        const struct Node *left;
-        int index;
-    };
-    const struct Node *right;
-} Node;
-
-typedef struct {
-    const int *first;
-    const int *end;
-    const int *capacity;
-} IntVector;
-
-typedef void (*Query)(void *, const Node *, const float *, IntVector *);
 
 typedef struct {
     volatile LONG64 total, checked, mismatches, depth_fallbacks, extra_indices;
 } Validation;
 
-static Query original;
 static Validation *validation;
 static volatile LONG64 sequence;
 
-static int find_first(const Node *node, const float *bounds, BOOL *overflow)
-{
-    if (!node) return -1;
-    const __m128 query_min = _mm_loadu_ps(bounds);
-    const __m128 query_max = _mm_loadu_ps(bounds + 4);
-    const Node *pending[256];
-    unsigned depth = 0;
-    for (;;) {
-        const __m128 before = _mm_cmplt_ps(_mm_loadu_ps(node->max), query_min);
-        const __m128 after = _mm_cmplt_ps(query_max, _mm_loadu_ps(node->min));
-        // The fourth lane is padding in the native bounding box.
-        if ((_mm_movemask_ps(_mm_or_ps(before, after)) & 7) == 0) {
-            if (!node->right) return node->index;
-            if (depth == ARRAYSIZE(pending)) {
-                *overflow = TRUE;
-                return -1;
-            }
-            pending[depth++] = node->left;
-            node = node->right;
-        } else {
-            if (!depth) return -1;
-            node = pending[--depth];
-        }
-    }
-}
-
 static int first_query(void *context, const Node *node, const float *bounds, IntVector *out)
 {
-    BOOL overflow = FALSE;
-    const int first = find_first(node, bounds, &overflow);
+    enum QueryPath path;
+    const int first = find_first(context, node, bounds, out, &path);
     if (validation) {
         const LONG64 n = InterlockedIncrement64(&sequence);
-        if (overflow) InterlockedIncrement64(&validation->depth_fallbacks);
-        if ((n & 63) == 0 || overflow) {
+        if (path == NATIVE_QUERY) InterlockedIncrement64(&validation->depth_fallbacks);
+        // Check every query that would have fallen back in 0.1.0.
+        if ((n & 63) == 0 || path != SHORT_QUERY) {
             InterlockedExchange64(&validation->total, n);
+            // Reuse any vector from the subtree, starting with zero hits.
+            out->end = out->first;
             original(context, node, bounds, out);
             const int expected = out->first != out->end ? *out->first : -1;
-            if (first != expected && !overflow) InterlockedIncrement64(&validation->mismatches);
+            if (first != expected) InterlockedIncrement64(&validation->mismatches);
             InterlockedIncrement64(&validation->checked);
             if (out->first != out->end) {
                 InterlockedAdd64(&validation->extra_indices, out->end - out->first - 1);
@@ -78,12 +34,9 @@ static int first_query(void *context, const Node *node, const float *bounds, Int
             return expected;
         }
     }
-    if (overflow) {
-        original(context, node, bounds, out);
-        return out->first != out->end ? *out->first : -1;
-    }
     return first;
 }
+
 static uint8_t *relay_near(uint8_t *game)
 {
     SYSTEM_INFO info;

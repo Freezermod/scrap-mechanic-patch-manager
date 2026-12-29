@@ -4,7 +4,7 @@ This optional patch for Scrap Mechanic 0.7.3.776 accelerates CPU visibility chec
 
 ## Installation
 
-Close the game. Install the shared loader if needed. Networking Fix also provides it. In Patch Manager, open **Patch sources → Add a patch**, paste this URL, then download and enable **Renderer Performance (experimental)**.
+Close the game. Install the shared loader if needed. Networking Fix also provides it. In Patch Manager 1.9.0, search for Renderer Performance, then download or update it. To add the source manually in older versions, open **Patch sources → Add a patch**, paste this URL, then download and enable **Renderer Performance (experimental)**.
 
 ```text
 https://raw.githubusercontent.com/Freezermod/scrap-mechanic-patch-manager/main/updates/renderer-performance.json
@@ -16,13 +16,25 @@ The installer checks the game routines and loader before adding `Release/DLLModu
 
 The renderer already tests bounds against the six planes of a view. It can also check individual submeshes against those planes. The patch evaluates the six sphere distances in parallel, keeping the original pairing of floating-point additions, inclusive boundary and rejection of unordered comparisons. Version 0.2.0 also accelerates a separate loop that checks groups of objects against a viewing volume. CPU profiling on a train scene showed that this loop runs much more often with shadows enabled.
 
-For each nonempty group, the new loop loads the six planes once and evaluates all six in parallel. A sphere that passes still gets the original eight-corner box test, with the same floating-point addition order. A plane passes if any corner is on or inside it. The game still appends visible objects to its queue. The patch keeps the same level of detail and leaves shadow map updates to the game.
+For each nonempty group, the loop loads the six planes once and evaluates all six in parallel. A sphere that passes still gets a box test. A plane passes if any corner is on or inside it. The game still appends visible objects to its queue. The patch keeps the same level of detail and leaves shadow map updates to the game.
+
+Version 0.3.0 chooses the largest valid product on each axis separately for each plane. This finds the corner with the greatest signed distance without evaluating all eight sums. It keeps the game's addition order and treats an unordered product as unusable for that corner. A NaN at one endpoint still allows the other endpoint to pass.
 
 Frustum tests only answer whether an object could be in the view. The patch never hides one object because another is in front of it. Glass, foliage, cutouts and modded materials continue through the game's existing depth, alpha and blending paths.
 
 ## Results and limits
 
-The new loop matched the original visible identifiers and their order across 6,887,649 generated objects. An additional 288 single-object comparisons covered all six planes and eight corners with boundary and non-finite values. Three synthetic workloads took about 3 to 6 ns per object with the new loop versus 8 to 22 ns originally. These timings include queue insertion and exclude the rest of the frame.
+The 0.3.0 loop matched the original visible identifiers and their order across 6,887,649 generated objects and 4,251,528 extreme boxes. The latter test covers combinations of NaNs, infinities, overflow and subnormal inputs with flush-to-zero both enabled and disabled. An additional 288 single-object comparisons covered all six planes and eight corners.
+
+The table gives median nanoseconds per object across five paired runs on a Ryzen 7 5800XT. These synthetic workloads include queue insertion and exclude the rest of the frame. Whole-frame performance for 0.3.0 remains unmeasured.
+
+| Generated scene | 0.2.0 | 0.3.0 |
+|---|---:|---:|
+| Mixed sphere and box rejections | 2.34 | 1.90 |
+| All spheres pass, some boxes fail | 4.49 | 3.45 |
+| All objects pass | 4.72 | 3.46 |
+
+### Earlier in-game results
 
 On one offline train scene at 2560×1440 under Proton CachyOS, the following short runs used the same save copy, camera sequence, full shadows and Physics Performance 0.3.0. The machine had a Ryzen 7 5800XT and RTX 2060.
 
@@ -45,5 +57,5 @@ Use x86-64 Linux with AVX2, GCC, MinGW-w64, Python and filelock. Set `GAME` to t
 bash patches/renderer-performance/runtime/build.sh
 python patches/renderer-performance/tests/compare.py "$GAME/Release/ScrapMechanic.exe"
 python patches/renderer-performance/tests/installer.py "$GAME"
-python Patch-Manager/build_patch_releases.py --patch renderer-performance --version 0.2.0
+python Patch-Manager/build_patch_releases.py --patch renderer-performance --version 0.3.0
 ```

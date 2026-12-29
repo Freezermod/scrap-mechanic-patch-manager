@@ -46,13 +46,21 @@ LOCAL_VERSIONS = {"world-builder-mcp": "0.4.0", "noclip": "1.3.0"}
 if (PROJECT / "patches/bullet-experiments/runtime/BulletExperiments.dll").is_file():
     BUNDLED["bullet-experiments"] = (
         "Bullet Experiments",
-        "Optional solver profiles for 0.7.3.776. Performance is in beta. Test on a copy. Requires SM-DLL-Injector 1.8.",
+        "Parallel, Auto and Traction support Simple 1–8 on 0.7.3.776. Test on a copy. Requires SM-DLL-Injector 1.8.",
         ("game",), "bullet_experiments.py",
     )
-    LOCAL_VERSIONS["bullet-experiments"] = "0.3.0"
+    LOCAL_VERSIONS["bullet-experiments"] = "0.10.0"
+if (PROJECT / "patches/lift-performance/runtime/LiftPerformance.dll").is_file():
+    BUNDLED["lift-performance"] = (
+        "Lift Performance (preview)",
+        "Optimizes placing large creations and checking lift previews. Requires the original Lift.lua, "
+        "SM-DLL-Injector 1.8 and game 0.7.3.776. Test on a copy.",
+        ("game",), "lift_performance.py",
+    )
+    LOCAL_VERSIONS["lift-performance"] = "0.1.0"
 if (PROJECT / "patches/water-performance/runtime/WaterFirstQuery.dll").is_file():
     BUNDLED["water-performance"] = DOWNLOADABLE["water-performance"]
-    LOCAL_VERSIONS["water-performance"] = "0.1.0"
+    LOCAL_VERSIONS["water-performance"] = "0.2.0"
 if (PROJECT / "patches/quiet-local-maps/runtime/QuietLocalMaps.dll").is_file():
     BUNDLED["quiet-local-maps"] = (
         "Quiet Error Popups",
@@ -222,7 +230,18 @@ def save_json(path, value):
             temporary.unlink(missing_ok=True)
 
 
+PREVIEW_PATCHES = ("bullet-experiments", "physics-performance", "renderer-performance", "water-performance", "lift-performance")
+
+
 def read_document(source):
+    # Restrict preview manifests to official URLs. Preserve user overrides.
+    for patch in PREVIEW_PATCHES:
+        path = f"updates/{patch}.json"
+        if source in (urljoin(OFFICIAL, path), f"github://{REPOSITORY}/main/{path}"):
+            preview = PROJECT / "previews" / f"{patch}.json"
+            if preview.is_file():
+                return local_json(preview)
+            break
     return json.loads(fetch(source, 128 * 1024))
 
 
@@ -253,7 +272,7 @@ def published_versions(patch, entry):
     source = entry["source"]
     if not source:
         raise ValueError("This locally bundled patch has no update source.")
-    releases = release_list(json.loads(fetch(source, 128 * 1024)), source)
+    releases = release_list(read_document(source), source)
     if releases[0].id != patch or releases[0].paths != tuple(entry["paths"]):
         raise ValueError("The source changed the patch ID or required install paths.")
     return releases
@@ -296,6 +315,8 @@ def catalog():
     }
     # Keep the public snapshot and explicit overrides ahead of third-party lists.
     patches.update(snapshot())
+    if "lift-performance" in patches and (PROJECT / "previews/lift-performance.json").is_file():
+        patches["lift-performance"]["source"] = urljoin(OFFICIAL, "updates/lift-performance.json")
     for subscription in subscriptions().values():
         for key, entry in subscription["patches"].items():
             patches.setdefault(key, entry)
@@ -447,6 +468,10 @@ def cache_package(manifest, *, archive_path=None):
     destination, entry = package_path(metadata)
     if entry.is_file():
         return metadata
+    if archive_path is None and manifest.id in PREVIEW_PATCHES:
+        local = PROJECT / "previews" / f"{manifest.sha256}.zip"
+        if local.is_file():
+            archive_path = local
     if archive_path is None:
         data = fetch(manifest.archive, MAX_PACKAGE)
     else:

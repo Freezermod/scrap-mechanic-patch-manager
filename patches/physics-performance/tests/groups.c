@@ -114,6 +114,39 @@ static void check(int n, int split)
     check_counts(n, n, n, split);
 }
 
+static void check_split_limit(void)
+{
+    enum { TOTAL = 64, FIRST = TOTAL - 16 };
+    make_groups(TOTAL, 1);
+    // Two chains with exactly 16 bodies on one side. Repeated edges inside
+    // the larger component must not inflate its size.
+    link_to(c[FIRST], JOINT_BODIES, b[FIRST], terrain);
+    link_to(c[0], JOINT_BODIES, b[0], b[0]);
+    for (int i = 0; i < FIRST; ++i)
+        link_to(m[i], MANIFOLD_BODIES, b[i], b[0]);
+    check(TOTAL, 1);
+
+    SolveBatch in = {b, m, c, TOTAL, TOTAL, TOTAL};
+    Components *set = malloc(sizeof *set + 2 * TOTAL * sizeof set->owner[0]);
+    assert(set);
+    // A single bridging manifold should stop the scan immediately.
+    link_to(m[0], MANIFOLD_BODIES, b[0], b[FIRST]);
+    set->owner[1] = UINT16_MAX;
+    assert(!divide_group(set, in));
+    assert(set->owner[1] == UINT16_MAX);
+    check(TOTAL, 0);
+
+    // With 15 bodies left over, even the last joints need not be inspected.
+    link_to(m[0], MANIFOLD_BODIES, b[0], terrain);
+    link_to(c[FIRST], JOINT_BODIES, b[FIRST], b[0]);
+    link_to(c[FIRST + 1], JOINT_BODIES, b[FIRST + 1], terrain);
+    set->owner[TOTAL + FIRST + 1] = set->owner[0] = UINT16_MAX;
+    assert(!divide_group(set, in));
+    assert(set->owner[TOTAL + FIRST + 1] == UINT16_MAX && set->owner[0] == UINT16_MAX);
+    check(TOTAL, 0);
+    free(set);
+}
+
 // Exercise unequal list lengths, including the final owner slot of each list.
 static void check_large_lists(void)
 {
@@ -166,6 +199,7 @@ int main(void)
         link_to(m[0], MANIFOLD_BODIES, b[1], b[2]);
         check(n, 0);
     }
+    check_split_limit();
     check_large_lists();
     make_groups(64, 2);
     check(47, 0);

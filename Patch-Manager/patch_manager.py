@@ -23,10 +23,20 @@ NOCLIP = "noclip"
 QUIET_POPUPS = "quiet-local-maps"
 POPUP_MODES = {"tiles": "Unpublished tiles and worlds", "all": "All error popups"}
 BULLET_EXPERIMENTS = "bullet-experiments"
-VERSIONED_RUNTIMES = (BULLET_EXPERIMENTS, QUIET_POPUPS)
+VERSIONED_RUNTIMES = (BULLET_EXPERIMENTS, QUIET_POPUPS, "water-performance", "lift-performance")
 BULLET_PROFILES = {
+    "parallel": "Parallel (two threads per group)",
+    "auto": "Auto (Traction or Parallel)",
+    "traction": "Traction (single thread, zero friction shortcut)",
+    "momentum": "Momentum (150 passes, impulse prediction)",
+    "momentum120": "Momentum 120 (aggressive prediction)",
+    "express": "Express (150 on large groups, 210 otherwise)",
     "combined": "Combined (210 joint / 160 contact passes)",
     "performance": "Performance beta (150 joint / 110 contact passes)",
+    "continuous": "Continuous (90 joint / 90 contact passes)",
+    "sprint": "Sprint (105 joint / 75 contact passes)",
+    "adaptive": "Adaptive (150 / 110) — train instability observed",
+    "turbo": "Turbo (105 / 75) — train instability observed",
     "all": "All experiments",
     "callbacks": "Skip redundant joint callbacks",
     "contact160": "160 contact passes (aggressive)",
@@ -343,7 +353,12 @@ def main():
     mode = commands.add_parser("mode")
     mode.add_argument("patch", choices=(QUIET_POPUPS,))
     mode.add_argument("key", choices=tuple(POPUP_MODES))
-    profile = commands.add_parser("profile")
+    profile = commands.add_parser("profile", description=(
+        "Bullet Experiments 0.9.0 and 0.10.0 support Simple 1–8 for Parallel, Auto and Traction. "
+        "They keep the native pass count for your in-game quality. "
+        "Older versions and other solver profiles target Simple 4 only. "
+        "Changing profiles leaves the game quality setting unchanged."
+    ))
     profile.add_argument("patch", choices=(BULLET_EXPERIMENTS,))
     profile.add_argument("key", choices=tuple(BULLET_PROFILES))
     commands.add_parser("refresh", help="Discover new patches from subscribed catalogs")

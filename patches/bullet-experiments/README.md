@@ -2,11 +2,19 @@
 
 An independent solver patch for Scrap Mechanic 0.7.3.776. It works alongside Physics Performance 0.9.0 and 0.10.0 and intercepts the concrete Bullet solver after that patch's group dispatch.
 
-## Local builds through 0.9.0
+## Installation and versions
 
-The private 0.9.0 AppImage carries the 0.3.0 to 0.9.0 archives. Close the game, choose a version in Physics → Solver, select a profile, and restart on a disposable single-player save. The previous selection is retained when supported. An unavailable profile resets to the callback-only default on the older builds. These are experiments. Network synchronization with a remote client remains untested.
+Patch Manager 1.9.0 lists versions 0.2.0 through 0.10.0 online. Close the game, choose a version in Physics → Solver, select a profile, and restart on a disposable single-player save. The previous selection is retained when supported. An unavailable profile resets to the callback-only default on the older builds. These are experiments. Network synchronization with a remote client remains untested.
 
-**Start with Parallel for trains.** New installations select Parallel. During an upgrade, check the profile in the manager as it keeps an existing choice such as Auto. Change the physics quality inside the game. Parallel, Auto and Traction use the native Simple settings below in 0.9.0.
+**Start with Parallel for trains.** New installations select Parallel. During an upgrade, check the profile in the manager as it keeps an existing choice such as Auto. Change the physics quality inside the game. Parallel, Auto and Traction use the native Simple settings below starting with 0.9.0.
+
+### Parallel in 0.10.0
+
+Parallel now admits up to two concurrent groups to the two-thread solver if at least eight logical CPUs are available to the process. With fewer CPUs or an unknown affinity mask the original single helper remains. The second helper is created on demand. Each group owns its worker and plan until the final barrier. Another group can continue without waiting for a free worker. Auto and the reduced-pass profiles keep the existing scheduling behavior.
+
+Inside each lane, Parallel buckets the joint prefix by dependency level once per group. A joint gets the next level after the last joint using either of its bodies, including a shared fixed body. This gives the CPU independent instructions to execute together. The stable sort preserves each body’s impulse order, joint iteration limits and the existing contact and friction order. It changes no row function, timestep or pass budget.
+
+### Quality settings
 
 | Simple level | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -28,7 +36,7 @@ Auto remains available. Its decision uses the contact and joint rows in a group.
 Traction is the single-thread alternative. Traction, Parallel and Auto keep the normal contact and joint pass budgets at every supported quality. The large-group thresholds for Express are 128 bodies and 2,048 manifolds. The Momentum profiles also require 128 joints for a reduced budget. Thresholds apply per solve. Crossing them during a collision can change the response. The original timestep, residual threshold and explicit joint overrides remain in use.
 
 - The friction shortcut requires the verified one-to-one ordering used by the 0.4 experiments, zero rolling rows, a positive finite normal-sized inverse diagonal and zero impulse in all four lanes of the candidate row. The friction interval stays at zero regardless of future normal load. Signed zeros can differ. All normal contacts stay in the schedule.
-- The planner uses only validated native row functions, the expected array layout, identity order and matching body IDs for friction and its normal. The usual minimum is 2,048 total constraint rows. Parallel at Simple 5–8 also accepts 1,792–2,047 rows if at least 1,536 tasks remain after zero friction filtering. A stopped train can otherwise lose the worker as the contact count drops. This threshold is a heuristic from the long TGV fixture. Pass zero runs natively. A body can appear on just one lane of any batch. The next batch starts only when both lanes finish. The worker inherits the caller's floating-point control settings, sleeps outside solves and is shared by all solver groups. Another simultaneous group can run serially. A missing plan falls back to the native pass with the selected budget and applicable friction shortcut.
+- The planner uses only validated native row functions, the expected array layout, identity order and matching body IDs for friction and its normal. The usual minimum is 2,048 total constraint rows. Parallel at Simple 5–8 also accepts 1,792–2,047 rows if at least 1,536 tasks remain after zero friction filtering. A stopped train can otherwise lose the worker as the contact count drops. This threshold is a heuristic from the long TGV fixture. Pass zero runs natively. A body can appear on just one lane of any batch. The next batch starts only when both lanes finish. Each worker inherits the caller’s floating-point control settings and sleeps outside solves. Groups that cannot claim a worker run serially. A missing plan falls back to the native pass with the selected budget and applicable friction shortcut.
 - The predictor stores impulses after 20 passes, extrapolates the change since its last sample, projects onto joint or contact bounds and updates both bodies. The last 20 passes have no extrapolation. It needs a valid plan and history allocation. No predictor state is retained across frames. The solver does not use elapsed time to make scheduling decisions.
 - The trace retains the 0.4 layout. For profile IDs 14–19 the three counters describe friction index visits considered, omitted indices and completed parallel batches. The reported ratios exclude the first native pass. An omitted index can correspond to a friction row that would already have been skipped by the original force check. The ratio is not a time saving.
 
@@ -37,14 +45,15 @@ Run the Python tests and the portable C checks from this folder. The prediction 
 ```sh
 python -m unittest discover
 cc -std=c11 -O3 -Wall -Wextra -Werror test_simple_quality.c -o /tmp/sm-quality && /tmp/sm-quality
+cc -std=c11 -O3 -Wall -Wextra -Werror test_joint_order.c -o /tmp/sm-order && /tmp/sm-order
 cc -std=c11 -O3 -ffp-contract=off -Wall -Wextra -Werror test_row_plan.c -o /tmp/sm-plan && /tmp/sm-plan
 cc -std=c11 -O3 -ffp-contract=off -Wall -Wextra -Werror test_momentum.c -o /tmp/sm-predict && /tmp/sm-predict
 python analyze_train.py --json /path/to/trial.log
 ```
 
-## 0.4.0 local preview
+## Profiles added in 0.4.0
 
-Use the local preview manager to see the four additional profiles. The public manager retains the 0.3.0 profiles. Close the game, update Bullet Experiments, select a profile and restart. Test on a disposable save in single-player. Choose Performance to restore the previous 150/110 schedule. The 0.4.0 build is unpublished.
+Close the game, update Bullet Experiments, select a profile and restart. Test on a disposable save in single-player. Choose Performance to restore the previous 150/110 schedule.
 
 | Profile | Joint passes | Contact passes | Contact handling |
 | --- | ---: | ---: | --- |
@@ -58,9 +67,9 @@ Use the local preview manager to see the four additional profiles. The public ma
 
 The filter runs only for the verified solver mode with 128–32,768 normal rows, one corresponding friction row per normal, identity index lists and zero rolling rows. Inside the middle window, one scheduled contact pass out of six processes every row. After that full pass, the solver visits pairs with nonzero normal impulse for the next five scheduled contact passes. A previously unloaded pair can start carrying load during this interval. Its reaction can be delayed until the next full pass. The first and last 20 iterations always include all rows. Indices are local to each solve and the original arrays are restored after every call. Allocation failure or an unsupported mapping leaves the profile’s regular unfiltered schedule in place.
 
-## Public 0.3.0 installation
+## Earlier releases
 
-With Scrap Mechanic closed, open [Patch Manager 1.8.0](https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/tag/manager-v1.8.0). Click **Enable** or **Update to 0.3.0** under **Bullet Experiments**, select a profile and restart the game. Updating preserves your current selection. Networking Fix includes the required SM-DLL-Injector 1.8. The [published 0.2.0 build](https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/tag/bullet-experiments-v0.2.0) only supports the earlier profiles.
+To reproduce the original Performance beta, select 0.3.0 in **Physics → Solver** with the game closed. Networking Fix includes the required SM-DLL-Injector 1.8. The [published 0.2.0 build](https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/tag/bullet-experiments-v0.2.0) only supports the earlier profiles.
 
 ## Profiles
 
@@ -84,11 +93,11 @@ Build the module with x86-64 MinGW.
 
 ```sh
 x86_64-w64-mingw32-gcc -std=c11 -O3 -ffp-contract=off -Wall -Wextra -Werror -shared -static -s \
-  -Wl,--no-insert-timestamp patches/bullet-experiments/runtime/bullet_experiments.c \
+  -Wl,--no-insert-timestamp,--image-base,0x290b70000 patches/bullet-experiments/runtime/bullet_experiments.c \
   -o patches/bullet-experiments/runtime/BulletExperiments.dll
 ```
 
-For a byte-for-byte rebuild of the tested 0.9.0 preview, use the same MinGW toolchain, add `--image-base,0x290b70000` to the linker options (after `--no-insert-timestamp`, separated by a comma), and name the output `high.dll` in a temporary directory. Rename that file to `BulletExperiments.dll`. This preserves the original benchmark module’s PE export name and preferred base. Its SHA-256 is `cbee14a659ff464c7acec8ea02398cf13d54cd13cb4ecde54c7e483a11470f58`.
+For a byte-for-byte rebuild of the earlier 0.9.0 preview, use the same MinGW toolchain, add `--image-base,0x290b70000` to the linker options (after `--no-insert-timestamp`, separated by a comma), and name the output `high.dll` in a temporary directory. Rename that file to `BulletExperiments.dll`. This preserves the original benchmark module’s PE export name and preferred base. Its SHA-256 is `cbee14a659ff464c7acec8ea02398cf13d54cd13cb4ecde54c7e483a11470f58`.
 
 For a manual trial, copy the module into `Release/DLLModules` in a disposable installation with SM-DLL-Injector 1.8. Set `SM_BULLET_PROFILE` to `auto`, `traction`, `parallel`, `express`, `momentum`, `momentum120`, `performance`, `combined`, `all`, `callbacks`, `contact160`, `190` or `baseline` before launch. The launch setting takes precedence over the Patch Manager profile. The diagnostic values `200` and `warmstart` select a 200-pass budget or stock-budget warm starting. The module is inactive when no profile or tracing is configured.
 

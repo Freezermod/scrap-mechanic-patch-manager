@@ -8,6 +8,8 @@ typedef struct {
     Byte *a, *b, *row, *normal;
 } RowTask;
 
+#include "joint_order.h"
+
 typedef struct RowPlan {
     Schedule schedule;
     SolveRow generic, contact;
@@ -87,6 +89,16 @@ static RowPlan *plan_rows(void *solver, PassState *state, uint32_t passes)
         Byte *normal = i < nj ? row : i < nj + nc ? NULL : p->contacts + (i - nj - nc)*0xc0;
         p->tasks[cursor[assignment[i]]++] = (RowTask){a, b, row, normal};
     }
+    if (state->profile == PARALLEL_ROWS) {
+        uint32_t start = 0;
+        for (uint32_t k = 0; k < 2*s->batches; ++k) {
+            uint32_t end = start;
+            while (end < s->ends[k] && p->tasks[end].normal == p->tasks[end].row)
+                ++end;
+            order_joints(p->tasks + start, end - start, p->bodies, scratch, p->nb);
+            start = s->ends[k];
+        }
+    }
     free(scratch);
     return p;
 fail:
@@ -130,88 +142,105 @@ static float solve_range(const RowPlan *p, int iteration, uint32_t begin, uint32
     return peak;
 }
 
-// One optional helper for the entire pinned module. Sleep outside solves.
-// An overlapping group stays on the native thread and never waits for ownership.
-typedef struct {
+// One helper per concurrent solve, up to two. The extra helper is lazy and
+// reserved for Parallel on machines with at least eight available CPUs.
+// Every solve owns its slot until its final dispatch has completed.
+typedef struct RowWorker {
     atomic_uint requested;
     RowPlan *plan;
     uint32_t begin, end, mxcsr;
     int iteration;
     _Alignas(64) atomic_uint completed;
     float result;
+    HANDLE wake;
+    volatile LONG busy;
 } RowWorker;
-static RowWorker worker;
-static HANDLE wake_worker;
-static volatile LONG worker_busy;
+static RowWorker workers[2];
+static unsigned worker_limit = 1;
 
-static DWORD WINAPI run_worker(void *unused)
+static void configure_workers(void)
 {
-    (void)unused;
+    DWORD_PTR available, system;
+    if (!GetProcessAffinityMask(GetCurrentProcess(), &available, &system)) return;
+    unsigned count = 0;
+    for (; available; available &= available - 1) ++count;
+    if (count >= 8) worker_limit = ARRAYSIZE(workers);
+}
+
+static DWORD WINAPI run_worker(void *arg)
+{
+    RowWorker *worker = arg;
     unsigned previous = 0;
-    while (WaitForSingleObject(wake_worker, INFINITE) == WAIT_OBJECT_0) {
+    while (WaitForSingleObject(worker->wake, INFINITE) == WAIT_OBJECT_0) {
         for (;;) {
             unsigned current;
-            while ((current = atomic_load_explicit(&worker.requested, memory_order_acquire)) == previous)
+            while ((current = atomic_load_explicit(&worker->requested, memory_order_acquire)) == previous)
                 _mm_pause();
             previous = current;
-            RowPlan *p = worker.plan;
+            RowPlan *p = worker->plan;
             if (p) {
-                _mm_setcsr(worker.mxcsr);
-                worker.result = solve_range(p, worker.iteration, worker.begin, worker.end);
+                _mm_setcsr(worker->mxcsr);
+                worker->result = solve_range(p, worker->iteration, worker->begin, worker->end);
             }
-            atomic_store_explicit(&worker.completed, current, memory_order_release);
+            atomic_store_explicit(&worker->completed, current, memory_order_release);
             if (!p) break;
         }
     }
     return 0;
 }
 
-static BOOL acquire_worker(void)
+static RowWorker *acquire_worker(Profile profile)
 {
-    if (InterlockedCompareExchange(&worker_busy, 1, 0)) return FALSE;
-    if (!wake_worker) {
-        wake_worker = CreateEventW(NULL, FALSE, FALSE, NULL);
-        if (!wake_worker) goto fail;
-        HANDLE thread = CreateThread(NULL, 0, run_worker, NULL, 0, NULL);
-        if (!thread) {
-            CloseHandle(wake_worker);
-            wake_worker = NULL;
-            goto fail;
+    const unsigned limit = profile == PARALLEL_ROWS ? worker_limit : 1;
+    for (unsigned i = 0; i < limit; ++i) {
+        RowWorker *worker = &workers[i];
+        if (InterlockedCompareExchange(&worker->busy, 1, 0)) continue;
+        if (!worker->wake) {
+            worker->wake = CreateEventW(NULL, FALSE, FALSE, NULL);
+            if (!worker->wake) goto fail;
+            HANDLE thread = CreateThread(NULL, 0, run_worker, worker, 0, NULL);
+            if (!thread) {
+                CloseHandle(worker->wake);
+                worker->wake = NULL;
+                goto fail;
+            }
+            CloseHandle(thread);
         }
-        CloseHandle(thread);
-    }
-    if (SetEvent(wake_worker)) return TRUE;
+        if (SetEvent(worker->wake)) return worker;
 fail:
-    InterlockedExchange(&worker_busy, 0);
-    return FALSE;
+        InterlockedExchange(&worker->busy, 0);
+        return NULL;
+    }
+    return NULL;
 }
 
-static unsigned dispatch(RowPlan *plan)
+static unsigned dispatch(RowWorker *worker, RowPlan *plan)
 {
-    worker.plan = plan;
-    unsigned id = atomic_load_explicit(&worker.requested, memory_order_relaxed) + 1;
-    atomic_store_explicit(&worker.requested, id, memory_order_release);
+    worker->plan = plan;
+    unsigned id = atomic_load_explicit(&worker->requested, memory_order_relaxed) + 1;
+    atomic_store_explicit(&worker->requested, id, memory_order_release);
     return id;
 }
 
-static void join_rows(unsigned id)
+static void join_rows(RowWorker *worker, unsigned id)
 {
-    while (atomic_load_explicit(&worker.completed, memory_order_acquire) != id) _mm_pause();
+    while (atomic_load_explicit(&worker->completed, memory_order_acquire) != id) _mm_pause();
 }
 
-static void release_worker(void)
+static void release_worker(RowWorker *worker)
 {
-    join_rows(dispatch(NULL));
-    InterlockedExchange(&worker_busy, 0);
+    join_rows(worker, dispatch(worker, NULL));
+    InterlockedExchange(&worker->busy, 0);
 }
 
 static float parallel_pass(PassState *state, int iteration)
 {
     RowPlan *p = state->plan;
+    RowWorker *worker = state->worker;
     const Schedule *s = &p->schedule;
     float peak = 0;
-    worker.iteration = iteration;
-    worker.mxcsr = _mm_getcsr();
+    worker->iteration = iteration;
+    worker->mxcsr = _mm_getcsr();
     uint32_t start = 0;
     for (uint32_t k = 0; k < 2*s->batches; k += 2) {
         uint32_t mid = s->ends[k], end = s->ends[k+1];
@@ -219,12 +248,12 @@ static float parallel_pass(PassState *state, int iteration)
         if (mid - start < MIN_LANE_ROWS || end - mid < MIN_LANE_ROWS) {
             local = solve_range(p, iteration, start, end);
         } else {
-            worker.begin = mid;
-            worker.end = end;
-            unsigned id = dispatch(p);
+            worker->begin = mid;
+            worker->end = end;
+            unsigned id = dispatch(worker, p);
             local = solve_range(p, iteration, start, mid);
-            join_rows(id);
-            if (worker.result > peak) peak = worker.result;
+            join_rows(worker, id);
+            if (worker->result > peak) peak = worker->result;
             ++state->stats.refreshes;
         }
         if (local > peak) peak = local;

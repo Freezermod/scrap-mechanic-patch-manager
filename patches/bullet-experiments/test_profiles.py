@@ -53,6 +53,10 @@ class Profiles(unittest.TestCase):
                 with patch.object(runtime, "PREVIOUS_RUNTIMES", {known: "0.8.0"}):
                     self.assertEqual(runtime.configure(game, "status")["runtime_version"], "0.8.0")
                     runtime.configure(game, "profile", "auto")
+                with patch.object(runtime, "PREVIOUS_RUNTIMES", {known: "0.9.0"}):
+                    self.assertEqual(runtime.configure(game, "status")["runtime_version"], "0.9.0")
+                    runtime.configure(game, "profile", "parallel")
+                    runtime.configure(game, "profile", "auto")
                 self.assertEqual(runtime.configure(game, "enable")["profile"], "auto")
                 with self.assertRaises(ValueError):
                     runtime.configure(game, "profile", "balanced")

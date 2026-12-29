@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QStyle,
+    QTabWidget,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -44,6 +45,32 @@ MCP_CLIENTS = {
 }
 DEFAULT_KEY = "V"
 KEY_NAMES = [*("ABCDEFGHIJKLMNOPQRSTUVWXYZ"), *(f"F{i}" for i in range(1, 13))]
+PHYSICS_TABS = {
+    BULLET_EXPERIMENTS: "Solver",
+    "physics-performance": "Collisions",
+    "water-performance": "Water",
+    "lift-performance": "Lift",
+}
+MULTI_QUALITY_PROFILES = ("parallel", "auto", "traction")
+FULL_PASS_PROFILES = (*MULTI_QUALITY_PROFILES, "callbacks", "baseline")
+BULLET_MINIMUM_MINOR = {
+    "combined": 2, "all": 2, "performance": 3, "continuous": 4, "sprint": 4,
+    "adaptive": 4, "turbo": 4, "traction": 5, "parallel": 6, "express": 6,
+    "momentum": 7, "momentum120": 7, "auto": 8,
+}
+BULLET_RELEASES = {f"0.{minor}.0": minor for minor in range(1, 11)}
+
+
+def bullet_quality_hint(key, minor):
+    if key == "baseline":
+        return "Uses the original game solver."
+    if minor >= 10 and key == "parallel":
+        return "Simple 1–8 · Native passes. Up to two groups can use two threads each."
+    if minor >= 9 and key in MULTI_QUALITY_PROFILES:
+        return "Simple 1–8 · Keeps the native pass count for your in-game quality."
+    if key in FULL_PASS_PROFILES:
+        return "Simple 4 only · Keeps the native 210 passes."
+    return "Simple 4 only · Reduced passes can affect train stability."
 
 
 def mcp_setup_command(patch, client):
@@ -101,7 +128,7 @@ class PatchRow(QGroupBox):
         actions = QHBoxLayout()
         self.versions_button = QPushButton()
         self.has_source = has_source
-        self.versions_button.setToolTip(f"Choose a published version of {name}")
+        self.versions_button.setToolTip(f"Choose a version of {name}")
         actions.addWidget(self.versions_button)
         self.local_version = label("")
         actions.addWidget(self.local_version)
@@ -152,6 +179,53 @@ class PatchRow(QGroupBox):
             self.update_button.setText(f"Update to {result['available_version']}")
         self.rollback_button.setVisible(bool(result.get("can_rollback")))
         self.rollback_button.setEnabled(not busy and not missing)
+
+
+class PhysicsGroup(QGroupBox):
+    """Present the separately versioned physics patches as one card."""
+
+    def __init__(self, rows, selected=None):
+        super().__init__("Physics")
+        self.tabs = QTabWidget()
+        self.tabs.setDocumentMode(True)
+        self.tabs.setAccessibleName("Physics modules")
+        QVBoxLayout(self).addWidget(self.tabs)
+        self.modules = {key: rows[key] for key in PHYSICS_TABS if key in rows}
+        for key, row in self.modules.items():
+            title = PHYSICS_TABS[key]
+            row.setFlat(True)
+            row.search_text += f" physics {title.casefold()}"
+            if key == BULLET_EXPERIMENTS:
+                row.search_text += " " + " ".join(BULLET_PROFILES.values()).casefold()
+            self.tabs.addTab(row, title)
+        if selected in self.modules:
+            self.tabs.setCurrentWidget(self.modules[selected])
+
+    def selected(self):
+        return next((key for key, row in self.modules.items() if row is self.tabs.currentWidget()), None)
+
+    def filter_tabs(self, matches):
+        # Reveal matches first so Qt can always switch to a visible page.
+        for visible in (True, False):
+            for index, key in enumerate(self.modules):
+                if (key in matches) == visible:
+                    self.tabs.setTabVisible(index, visible)
+
+    def update_status(self, results):
+        enabled = sum(row.status == "Enabled" for row in self.modules.values())
+        self.setTitle(f"Physics · {enabled} of {len(self.modules)} enabled")
+        for index, (key, row) in enumerate(self.modules.items()):
+            icon = QIcon()
+            status = row.status
+            if results.get(key, {}).get("update_available"):
+                icon = self.style().standardIcon(QStyle.StandardPixmap.SP_BrowserReload)
+                status += " · Update available"
+            elif row.detail.isVisibleTo(row) and row.detail.text() != "Checking…":
+                icon = self.style().standardIcon(QStyle.StandardPixmap.SP_MessageBoxWarning)
+            elif status == "Enabled":
+                icon = self.style().standardIcon(QStyle.StandardPixmap.SP_DialogApplyButton)
+            self.tabs.setTabIcon(index, icon)
+            self.tabs.setTabToolTip(index, f"{row.name} · {status}")
 
 
 class PatchManagerWindow(QWidget):
@@ -269,6 +343,7 @@ class PatchManagerWindow(QWidget):
         self.patch_scroll.setWidget(patches)
         layout.addWidget(self.patch_scroll, 1)
         self.rows = {}
+        self.physics = None
         self.build_patch_rows()
 
         footer = QHBoxLayout()
@@ -351,6 +426,11 @@ class PatchManagerWindow(QWidget):
                                             release["version"], release["sha256"]])
 
     def build_patch_rows(self):
+        selected = None
+        if self.physics:
+            selected = self.physics.selected()
+            self.physics.hide()
+            self.physics.deleteLater()
         for row in self.rows.values():
             row.hide()
             row.deleteLater()
@@ -423,9 +503,18 @@ class PatchManagerWindow(QWidget):
                 self.bullet_profile.view().setMinimumWidth(
                     self.bullet_profile.view().sizeHintForColumn(0) + self.fontMetrics().height() * 2
                 )
-                profile_row.addWidget(self.bullet_profile)
-                profile_row.addStretch()
+                profile_row.addWidget(self.bullet_profile, 3)
+                profile_row.addStretch(1)
                 row.options.addLayout(profile_row)
+                self.bullet_quality = label("")
+                self.bullet_quality.setWordWrap(True)
+                row.options.addWidget(self.bullet_quality)
+                self.reduced_passes = QCheckBox("Show reduced-pass profiles")
+                self.reduced_passes.setToolTip("Fewer passes can change contacts and train stability. "
+                                               "The active profile always stays visible.")
+                self.reduced_passes.toggled.connect(self.refresh_profiles)
+                row.options.addWidget(self.reduced_passes)
+        self.physics = PhysicsGroup(self.rows, selected) if PHYSICS_TABS.keys() & self.rows.keys() else None
 
     def eventFilter(self, watched, event):
         if event.type() == QEvent.Type.Resize and watched is self.patch_scroll.viewport():
@@ -436,6 +525,7 @@ class PatchManagerWindow(QWidget):
         query = self.search.text().strip().casefold()
         status = self.status_filter.currentText()
         visible = []
+        modules = set()
         for patch, row in self.rows.items():
             if query and query not in row.search_text and query not in patch.casefold():
                 continue
@@ -444,7 +534,14 @@ class PatchManagerWindow(QWidget):
                     continue
             elif status != "All patches" and status != row.status:
                 continue
-            visible.append(row)
+            if patch in PHYSICS_TABS:
+                if not modules:
+                    visible.append(self.physics)
+                modules.add(patch)
+            else:
+                visible.append(row)
+        if modules:
+            self.physics.filter_tabs(modules)
         grid = self.patches_layout
         # Allow about 50 characters of copy per column, or enough for the widest controls.
         width = max(self.fontMetrics().averageCharWidth() * 50,
@@ -454,10 +551,9 @@ class PatchManagerWindow(QWidget):
             return
         self.grid_items = columns, visible
         while grid.count():
-            grid.removeWidget(grid.itemAt(0).widget())
-        hidden = set(self.rows.values()).difference(visible)
-        for row in hidden:
-            row.hide()
+            widget = grid.takeAt(0).widget()
+            if widget not in visible:
+                widget.hide()
         grid.setRowStretch(self.spacer_row, 0)
         self.spacer_row = max(1, (len(visible) + columns - 1) // columns)
         grid.setRowStretch(self.spacer_row, 1)
@@ -634,6 +730,14 @@ class PatchManagerWindow(QWidget):
             row.update_status(self.results.get(patch), missing, busy, self.action_error.get(patch))
             if initial_setup:
                 row.detail.hide()
+        if self.bullet_profile is not None:
+            bullet = self.results.get(BULLET_EXPERIMENTS, {})
+            self.refresh_profiles()
+            self.bullet_profile.setEnabled(not busy and bullet.get("enabled", False))
+        if self.physics:
+            self.physics.update_status(self.results)
+        # Status messages and version buttons change the wrapped height of each card.
+        self.grid_items = None
         self.layout_patches()
         noclip = self.results.get(NOCLIP, {})
         self.noclip_key.blockSignals(True)
@@ -647,18 +751,31 @@ class PatchManagerWindow(QWidget):
             self.popup_mode.setEnabled(not busy and popups.get("enabled", False) and "mode" in popups)
             self.popup_mode.setToolTip("Close the game before changing this setting. All errors includes load and connection failures.")
             self.popup_mode.blockSignals(False)
-        if self.bullet_profile is not None:
-            bullet = self.results.get(BULLET_EXPERIMENTS, {})
-            self.bullet_profile.blockSignals(True)
-            self.bullet_profile.setCurrentIndex(self.bullet_profile.findData(bullet.get("profile", "baseline")))
-            item = self.bullet_profile.model().item(self.bullet_profile.findData("performance"))
-            available = bullet.get("runtime_version") == "0.3.0"
-            item.setEnabled(available)
-            item.setToolTip("Reduced passes can change joint travel and contact forces. Test on a copy."
-                            if available else "Update Bullet Experiments to 0.3.0 to use this profile.")
-            self.bullet_profile.setToolTip(f"Next game launch — {self.bullet_profile.currentText()}")
-            self.bullet_profile.setEnabled(not busy and bullet.get("enabled", False))
-            self.bullet_profile.blockSignals(False)
+
+    def refresh_profiles(self):
+        bullet = self.results.get(BULLET_EXPERIMENTS, {})
+        current = bullet.get("profile", "baseline")
+        minor = BULLET_RELEASES.get(bullet.get("runtime_version"), 1)
+        box = self.bullet_profile
+        blocked = box.blockSignals(True)
+        try:
+            # Keep model items alive across asynchronous refreshes. Rebuilding
+            # this model on every status event leaves stale wrappers in Qt 6.8.
+            for index in range(box.count()):
+                key = box.itemData(index)
+                visible = key in FULL_PASS_PROFILES or key == current or self.reduced_passes.isChecked()
+                box.view().setRowHidden(index, not visible)
+                item = box.model().item(index)
+                minimum = BULLET_MINIMUM_MINOR.get(key, 1)
+                item.setEnabled(visible and minor >= minimum)
+                item.setToolTip(f"{bullet_quality_hint(key, minor)} Test on a copy. Multiplayer is unverified."
+                                if minor >= minimum else f"Requires Bullet Experiments 0.{minimum}.0 or later.")
+            box.setCurrentIndex(box.findData(current))
+            self.bullet_quality.setText(bullet_quality_hint(current, minor))
+            self.bullet_quality.setVisible(bool(bullet.get("enabled")))
+            box.setToolTip(f"Next game launch — {box.currentText()}\nPhysics quality is set in the game.\nSmart and Advanced use the game solver.")
+        finally:
+            box.blockSignals(blocked)
 
     def change_noclip_key(self, key):
         self.run("bind", NOCLIP, key=key)
@@ -725,7 +842,7 @@ class PatchManagerWindow(QWidget):
                 args += [release["version"], "--sha256", release["sha256"]]
                 self.show_message(f"Switching to {release['version']}…")
             elif action == "versions":
-                self.show_message("Loading published versions…")
+                self.show_message("Loading versions…")
             elif action == "bind":
                 args.append(key)
                 self.show_message("Saving Noclip key…")

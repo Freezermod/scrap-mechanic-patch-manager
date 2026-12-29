@@ -82,8 +82,10 @@ box_code:
     vmovmskps eax,ymm0
     test eax,eax
     jne .Lskipbox
-    /* For each plane test all eight corners. A NaN fails only its own
-     * corner. Comparing the maximum coordinate alone would lose this. */
+    /* For each plane take the largest ordered product on each axis.
+     * Rounded addition is monotone. If opposite infinities meet at any
+     * addition, every lesser choice there gives -Inf or NaN, and no
+     * remaining term can make that corner pass. Keep (z+d)+y, then x. */
     lea rcx,[r10+r10*2]
     mov rax,[r11+0x30]
     lea rcx,[rax+rcx*8]
@@ -99,29 +101,20 @@ box_code:
     vmulps ymm4,ymm4,ymm11
     vmulps ymm5,ymm5,ymm12
     vmulps ymm6,ymm6,ymm13
-    vaddps ymm2,ymm2,ymm14
-    vaddps ymm6,ymm6,ymm14
-    vaddps ymm7,ymm2,ymm1
-    vaddps ymm8,ymm6,ymm1
-    vaddps ymm9,ymm5,ymm2
-    vaddps ymm10,ymm6,ymm5
-/* Each y,z combination has two possible x coordinates. */
-.macro pair a,first
-    vaddps ymm1,ymm0,\a
-    vaddps ymm2,ymm4,\a
-    vcmpleps ymm1,ymm3,ymm1
-    vcmpleps ymm2,ymm3,ymm2
-.if \first
-    vorps ymm5,ymm1,ymm2
-.else
-    vorps ymm5,ymm5,ymm1
-    vorps ymm5,ymm5,ymm2
-.endif
+    /* MAXPS selects its second argument on unordered inputs. Restore
+     * the first whenever the second is a NaN. Two NaNs stay unordered. */
+.macro ordered_max a,b,mask
+    vcmpunordps \mask,\b,\b
+    vmaxps \b,\a,\b
+    vblendvps \a,\b,\a,\mask
 .endm
-    pair ymm7,1
-    pair ymm8,0
-    pair ymm9,0
-    pair ymm10,0
+    ordered_max ymm2,ymm6,ymm7
+    ordered_max ymm1,ymm5,ymm8
+    ordered_max ymm0,ymm4,ymm9
+    vaddps ymm2,ymm2,ymm14
+    vaddps ymm2,ymm2,ymm1
+    vaddps ymm2,ymm2,ymm0
+    vcmpleps ymm5,ymm3,ymm2
     vmovmskps eax,ymm5
     cmp al,255
     jne .Lskipbox

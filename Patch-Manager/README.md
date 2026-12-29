@@ -12,6 +12,17 @@ Press **Ctrl+F** to search names, descriptions and patch IDs. Combine the search
 
 Close Scrap Mechanic before changing patches. Slim Connect Tool verifies the build and restores the stock executable when disabled. The **Scrap Mechanics MCP** toggle installs or removes the in-game **Scrap Mechanic MCP** mod. Re-enable it before opening a save that contains an **MCP Bridge**. See each project's README for its dependencies and how to activate the bridge in a world.
 
+## Physics
+
+Close Scrap Mechanic and choose **Check updates**. Patch Manager 1.9.0 groups four optional modules under **Physics**. Open each tab to download, update or enable it separately. The version picker reads published versions from the network. You can switch back without downgrading the manager. Check the profile after a downgrade, as earlier versions support fewer profiles.
+
+- **Solver** controls [Bullet Experiments](../patches/bullet-experiments/README.md). Try **Parallel** on Simple 6 for trains. Choose the quality in the game. Parallel, Auto and Traction support Simple 1–8. Smart and Advanced use the game solver.
+- **Collisions** controls [Physics Performance](../patches/physics-performance/README.md) and its grouping of independent mechanisms.
+- **Water** controls [Water Performance](../patches/water-performance/README.md).
+- **Lift** controls [Lift Performance](../patches/lift-performance/README.md) for placement and hologram checks. It requires the original Lift.lua.
+
+These experiments target game build 0.7.3.776 with SM-DLL-Injector 1.8. Networking Fix includes the loader. Restart the game after making changes. Use a disposable save for tests. Multiplayer remains unverified. For a comparison, keep game settings, modules, versions and profiles identical on host and client and change one setting per run.
+
 ## Linux AppImage
 
 Make `Scrap-Mechanic-Patch-Manager-x86_64.AppImage` executable and open it. It contains the GUI, patch installers, and both MCP stdio servers. Use the same AppImage with `--cli` for patch commands, or configure your MCP client to run it with `--mcp --user-data "/path/to/User_<Steam ID>" serve`. Keep the file at that path while the client uses it.

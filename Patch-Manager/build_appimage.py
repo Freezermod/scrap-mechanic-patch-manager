@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 
 from build_patch_releases import package_files
-from patch_sources import BUNDLED
+from patch_sources import BUNDLED, PREVIEW_PATCHES
 from manager_update import FILENAME
 
 
@@ -72,11 +72,22 @@ build_time_vars = {
             config.write_text(contents, encoding="utf-8")
 
 
-def build(appimagetool, output):
+def build(appimagetool, output, previews=None):
     with tempfile.TemporaryDirectory(prefix="scrap-appimage-") as temporary:
         appdir = Path(temporary) / "ScrapMechanic.AppDir"
         projects = appdir / "usr/share/scrap-mechanic"
         copy_payloads(projects)
+        if previews:
+            target = projects / "previews"
+            target.mkdir()
+            for patch in PREVIEW_PATCHES:
+                manifest = previews / f"{patch}.json"
+                if manifest.is_file():
+                    shutil.copy2(manifest, target)
+                    (target / manifest.name).chmod(0o644)
+            for archive in previews.glob("*.zip"):
+                shutil.copy2(archive, target)
+                (target / archive.name).chmod(0o644)
         python_dir = appdir / "usr/python"
         python_source = managed_python()
         shutil.copytree(python_source, python_dir, symlinks=True,
@@ -106,8 +117,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--appimagetool", type=Path, required=True, help="Path to the x86-64 appimagetool AppImage")
     parser.add_argument("--output", type=Path, default=HERE / "dist" / FILENAME)
+    parser.add_argument("--previews", type=Path, help="Embed private performance patch version lists and SHA-256 named ZIPs")
     args = parser.parse_args()
-    build(args.appimagetool.resolve(), args.output.resolve())
+    build(args.appimagetool.resolve(), args.output.resolve(), args.previews)
 
 
 if __name__ == "__main__":

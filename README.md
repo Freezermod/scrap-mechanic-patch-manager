@@ -4,6 +4,8 @@ The Linux x86-64 AppImage bundles Patch Manager, two local MCP servers and optio
 
 Starting with 1.4.0, the AppImage checks for stable manager releases at launch. Choose **Update and restart** to install a verified update at the same path and keep a backup. Older versions need a [one-time manual upgrade](Patch-Manager/README.md#updating-the-appimage).
 
+Patch Manager 1.9.0 groups **Solver**, **Collisions**, **Water** and **Lift** under [Physics](Patch-Manager/README.md#physics). Each module has its own version history. For a first train test, try Bullet Experiments 0.10.0 with Parallel on a copy of your world. Multiplayer validation is pending.
+
 Patch Manager 1.5.0 includes [World Studio](patches/world-builder-mcp/STUDIO.md). Enable World Builder MCP and click **Open World Studio** to preview live edits, import tiles and export native worlds.
 
 Use **Copy setup → Codex** or **Copy setup → Claude Code** in Patch Manager 1.4.0 or later to connect the in-game creation bridge, the World Builder tools, or both. Run each copied command in a terminal, then restart the client.
@@ -13,6 +15,7 @@ Patch Manager 1.3.0 and later automatically discover patches from the [official 
 - [Patch Manager setup and updates](Patch-Manager/README.md)
 - [Noclip controls](Patch-Manager/README.md#noclip)
 - [Bullet Experiments solver profiles](patches/bullet-experiments/README.md)
+- [Lift Performance for large creations](patches/lift-performance/README.md)
 - [Gravity Tool for Creative mode](patches/gravity-tool/README.md)
 - [Larger Block Selection](patches/larger-block-selection/README.md)
 - [Networking Fix for multiplayer clients](Patch-Manager/README.md#networking-fix)

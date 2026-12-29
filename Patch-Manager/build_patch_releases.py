@@ -48,6 +48,7 @@ PAYLOADS = {
     "gravity-tool": ("gravity_tool.py", "game-mod"),
     "renderer-performance": ("renderer_performance.py", "runtime/RendererPerformance.dll"),
     "physics-performance": ("physics_performance.py", "runtime/PhysicsPerformance.dll"),
+    "lift-performance": ("lift_performance.py", "runtime/preview.lua", "runtime/LiftPerformance.dll"),
     "bullet-experiments": ("bullet_experiments.py", "runtime/BulletExperiments.dll"),
     "slim-connect-tool": ("slim_connect_tool.py", "overlay_patch.py", "opacity_shaders.py",
                           "runtime/SlimConnectToolRuntime.dll", "runtime/IMGUI-LICENSE.txt"),

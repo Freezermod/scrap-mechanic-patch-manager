@@ -11,6 +11,8 @@ from filelock import FileLock, Timeout
 
 
 MODULE = "WaterFirstQuery.dll"
+RUNTIME_VERSION = "0.2.0"
+PREVIOUS_RUNTIME = "ab866c5d934da60b9e2f839ab5a47e464daa3646ff20110dd7e556abb7f694a1"
 LOADER_HASH = "ed379e2fe4063a2e183a6240534e684e0fa942cba061783c77be8599f5b03e64"
 REGIONS = (
     (0x6bc0a0, 0x1c1, "d65996cc24106f17edecc36a74d2cfcc514a5c31047b3795a8de2530ddca1e0f"),
@@ -76,21 +78,25 @@ def configure(game, action):
         supported = supported_build(stream)
     loader = release / "vcruntime140_1.dll"
     loaded = loader.is_file() and sha256(loader.read_bytes()).hexdigest() == LOADER_HASH
+    payload = Path(__file__).resolve().parent / "runtime" / MODULE
     if action == "status":
-        return {"enabled": supported and loaded, "module_installed": True,
+        version = "0.1.0" if current == PREVIOUS_RUNTIME else None
+        if payload.is_file() and current == sha256(payload.read_bytes()).hexdigest():
+            version = RUNTIME_VERSION
+        return {"runtime_version": version, "enabled": supported and loaded, "module_installed": True,
                 "supported": supported, "loader_installed": loaded}
     if not supported:
         raise ValueError("Water Performance requires the original 0.7.3.776 spatial query routines.")
     if not loaded:
         raise ValueError("Install SM-DLL-Injector 1.8 first. Networking Fix includes this loader.")
-    data = (Path(__file__).resolve().parent / "runtime" / MODULE).read_bytes()
+    data = payload.read_bytes()
     digest = sha256(data).hexdigest()
     if current != digest:
         module.parent.mkdir(exist_ok=True)
         # Keep both versions recognizable across interrupted upgrades and rollbacks.
         write(record, json.dumps([digest] + ([current] if current else [])).encode())
         write(module, data)
-    return {"enabled": True}
+    return {"enabled": True, "runtime_version": RUNTIME_VERSION}
 
 
 def main():

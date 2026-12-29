@@ -63,7 +63,7 @@ typedef struct {
 typedef struct {
     struct RowPlan *plan;
     float *history;
-    BOOL has_worker;
+    struct RowWorker *worker;
     uint32_t *indices;
     uint32_t size, kept, rounds;
     ContactStats stats;
@@ -311,7 +311,7 @@ static float pass(void *solver, int iteration, void **bodies, int nb,
         iteration < (int)word(info, INFO_ITERATIONS) && plan_matches(state->plan, solver)) {
         if (state->history)
             advance_impulses(state->plan, state->history, iteration, (int)word(info, INFO_ITERATIONS));
-        if (state->has_worker) residual = parallel_pass(state, iteration);
+        if (state->worker) residual = parallel_pass(state, iteration);
         else {
             Schedule *s = &state->plan->schedule;
             residual = solve_range(state->plan, iteration, 0, s->ends[2*s->batches-1]);
@@ -349,8 +349,8 @@ static float pass(void *solver, int iteration, void **bodies, int nb,
             (!nj || state->callbacks_ready)) {
             state->plan = plan_rows(solver, state, word(info, INFO_ITERATIONS));
             if (state->plan) {
-                state->has_worker = acquire_worker();
-                if (!state->has_worker && state->profile == AUTO_ROWS) {
+                state->worker = acquire_worker(state->profile);
+                if (!state->worker && state->profile == AUTO_ROWS) {
                     free(state->plan);
                     state->plan = NULL;
                 } else if ((state->profile == MOMENTUM || state->profile == MOMENTUM120) &&
@@ -406,7 +406,7 @@ static float experiment(void *solver, void **bodies, int nb, void **manifolds, i
                                         info, debug, dispatcher);
     active = previous;
     if (state.plan) {
-        if (state.has_worker) release_worker();
+        if (state.worker) release_worker(state.worker);
         free(state.history);
         free(state.plan);
     }
@@ -556,6 +556,7 @@ static void install(HINSTANCE module)
         trace = open_trace();
         if (!trace) return;
     }
+    if (selected == PARALLEL_ROWS) configure_workers();
     const BOOL needs_pass = profile || uses_callbacks(selected) || uses_contact_schedule(selected);
     if (needs_pass && !replace(pass_slot, (void *)original_pass, (void *)pass)) return;
     if (!replace(solve_slot, (void *)original_solve, (void *)experiment) && needs_pass) {

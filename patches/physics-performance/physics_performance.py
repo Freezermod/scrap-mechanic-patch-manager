@@ -11,6 +11,21 @@ from filelock import FileLock, Timeout
 
 
 MODULE = "PhysicsPerformance.dll"
+RUNTIME_VERSION = "0.10.0"
+PAYLOAD = Path(__file__).resolve().parent / "runtime" / MODULE
+# Identify a previous release for status only. The install record is still
+# required before replacing or removing any existing DLL.
+PREVIOUS_RUNTIMES = {
+    "c5d825e06ba9e5468a7d239e1a47d0087cc74c7139b4cecd6350afd9d473daea": "0.9.0",
+    "0f4cb35593dbd5aa63f72b28a834b4b3d70294d81a83117661ce4ca8c0e7be61": "0.8.0",
+    "834ae8c1bd2097443e0e8a9ce87a75a2380aad839f19704ef07ac9ea39a2a12e": "0.7.0",
+    "07d00063417e8ec627d9682739b9c2dde8972e3a14019d4934bc427930c410d3": "0.6.0",
+    "67e9d61605833e0a1d990665977d709a7b97931ebcfdc0cea6cb1dfbe8113b25": "0.5.0",
+    "89757a38ae29894ca98eeabd291f56a2b17b443f00873973316c7099e5e38c26": "0.4.0",
+    "f8fd1d82b0f645cfab8d9a9a518009c7b712e871d7008b82d4b8f3eafc7dbb4e": "0.3.0",
+    "bafd2342b1d0651e4342dee0798d6160daeb123174f6cb3f1d2b1df58038bc5f": "0.2.0",
+    "b60e11b7e57dbccb07fa4909c5feba0b3c739d6a424f40c4688dfe2cc7572a78": "0.1.0",
+}
 LOADER_HASH = "ed379e2fe4063a2e183a6240534e684e0fa942cba061783c77be8599f5b03e64"
 REGIONS = (
     (0xcddab0, 0x19b8, "c713fde8530ab247d79c1c60a22c3938501f74f75ab4787b72bd75ef87188219"),
@@ -95,20 +110,23 @@ def configure(game, action):
     loader = release / "vcruntime140_1.dll"
     loaded = loader.is_file() and sha256(loader.read_bytes()).hexdigest() == LOADER_HASH
     if action == "status":
+        version = PREVIOUS_RUNTIMES.get(current)
+        if not version and PAYLOAD.is_file() and current == sha256(PAYLOAD.read_bytes()).hexdigest():
+            version = RUNTIME_VERSION
         return {"enabled": supported and loaded, "module_installed": True,
-                "supported": supported, "loader_installed": loaded}
+                "supported": supported, "loader_installed": loaded, "runtime_version": version}
     if not supported:
         raise ValueError("Physics Performance requires the original 0.7.3.776 physics and task manager routines.")
     if not loaded:
         raise ValueError("Install SM-DLL-Injector 1.8 first. Networking Fix includes this loader.")
-    data = (Path(__file__).resolve().parent / "runtime" / MODULE).read_bytes()
+    data = PAYLOAD.read_bytes()
     digest = sha256(data).hexdigest()
     if current != digest:
         module.parent.mkdir(exist_ok=True)
         # Keep both versions recognizable across interrupted upgrades and rollbacks.
         write(record, json.dumps([digest] + ([current] if current else [])).encode())
         write(module, data)
-    return {"enabled": True}
+    return {"enabled": True, "runtime_version": PREVIOUS_RUNTIMES.get(digest, RUNTIME_VERSION)}
 
 
 def main():

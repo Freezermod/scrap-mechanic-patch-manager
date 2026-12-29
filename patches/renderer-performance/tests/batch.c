@@ -1,9 +1,11 @@
+#include <float.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <xmmintrin.h>
 
 static uint32_t state = 1234;
 static uint32_t pick(void) {
@@ -50,6 +52,48 @@ static double now(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return ts.tv_sec + ts.tv_nsec * 1e-9;
+}
+
+// Exercise unordered products in either operand, opposite infinities,
+// overflow and subnormal boundaries. Repeat a plane in every lane so a
+// different plane cannot mask an error by rejecting the same box.
+static int extreme_boxes(void) {
+    const float values[] = {NAN, INFINITY, -INFINITY, FLT_MAX, -FLT_MAX,
+                            -FLT_TRUE_MIN, 0, FLT_TRUE_MIN, 1};
+    const float cases[][4] = {{1,1,1,0}, {1,-1,1,-1}, {2,2,-2,1}, {0,1,1,0}};
+    const unsigned radix = sizeof values / sizeof *values;
+    unsigned combinations = 1, total = 0;
+    for (int i = 0; i < 6; i++) combinations *= radix;
+    memset(spheres, 0, sizeof spheres);
+    for (int i = 0; i < N; i++) spheres[4 * i + 3] = -1000;
+    unsigned csr = _mm_getcsr();
+    for (unsigned mode = 0; mode < 2; mode++) {
+        // With and without flush-to-zero and denormals-are-zero.
+        _mm_setcsr((csr & ~0x8040u) | (mode * 0x8040u));
+        for (unsigned test = 0; test < sizeof cases / sizeof *cases; test++) {
+            for (int k = 0; k < 6; k++)
+                memcpy(planes + 4 * k, cases[test], sizeof cases[test]);
+            for (unsigned base = 0; base < combinations; base += N) {
+                objects.n = combinations - base < N ? combinations - base : N;
+                for (unsigned k = 0; k < objects.n; k++) {
+                    unsigned bits = base + k;
+                    for (int a = 0; a < 6; a++, bits /= radix)
+                        boxes[k * 6 + a] = values[bits % radix];
+                }
+                int count = run(0, test);
+                if (run(1, test) != count || memcmp(out[0], out[1], count * sizeof out[0][0])) {
+                    fprintf(stderr, "Extreme box mismatch at mode %u, case %u, base %u\n",
+                            mode, test, base);
+                    _mm_setcsr(csr);
+                    return 1;
+                }
+                total += objects.n;
+            }
+        }
+    }
+    _mm_setcsr(csr);
+    printf("Matched %u extreme boxes.\n", total);
+    return 0;
 }
 
 int main(void) {
@@ -117,6 +161,7 @@ int main(void) {
         }
     }
     puts("All 288 single-corner comparisons matched.");
+    if (extreme_boxes()) return 1;
     objects.n = N;
     memset(planes, 0, sizeof planes);
     for (int k = 0; k < 6; k++) {

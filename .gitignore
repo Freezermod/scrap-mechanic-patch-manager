@@ -10,3 +10,4 @@ __pycache__/
 /patches/bullet-experiments/runtime/BulletExperiments.dll
 /patches/water-performance/runtime/WaterFirstQuery.dll
 /patches/quiet-local-maps/runtime/QuietLocalMaps.dll
+/patches/lift-performance/runtime/LiftPerformance.dll

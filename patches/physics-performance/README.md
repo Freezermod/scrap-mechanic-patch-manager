@@ -1,8 +1,10 @@
 # Physics Performance (experimental)
 
-This optional patch targets Scrap Mechanic 0.7.3.776 on x86-64. Version 0.9.0 lets the game solve independent mechanisms in parallel when their collision bounds overlap. Results depend on the scene and CPU.
+This optional patch targets Scrap Mechanic 0.7.3.776 on x86-64. Version 0.9.0 lets the game solve independent mechanisms in parallel when their collision bounds overlap. Version 0.10.0 reduces the work needed to decide when to keep a group together.
 
 ## Installation
+
+In Patch Manager 1.9.0 use **Physics → Collisions** to download or update the patch. For older managers you can also add the source manually.
 
 Close the game. The patch uses SM-DLL-Injector 1.8, which the Networking Fix installer also provides. In Patch Manager, open **Patch sources → Add a patch**, paste the URL below, then download and enable **Physics Performance (experimental)**.
 
@@ -22,7 +24,9 @@ The game can put two nearby creations into one physics island because their oute
 
 On fixed Simple levels, version 0.9.0 checks the solver input after the game has performed collision detection and wakeups. For a large group it follows the endpoints of all supplied joints and contact manifolds, including manifolds with no current points. Static ground can support both creations. Every connected set of moving bodies stays together. When two substantial independent batches exist, the game's scheduler can run the original solver on them concurrently. Each batch keeps the original order of its bodies, contacts and joints. Nothing about the partition is saved for the next step.
 
-The new path considers 48 to 1,024 bodies, at least 16 joints and at most 32,768 entries in each link list. Each resulting batch needs at least 16 bodies, one joint and one contact record. Smart mode, custom iteration overrides, unfamiliar endpoints, kinematic platforms and unsupported solver options retain the original group. A real contact between two trains can still make the group expensive. No distance cutoff is applied and no collision checks are skipped.
+The parallel path considers 48 to 1,024 bodies, at least 16 joints and at most 32,768 entries in each link list. Each resulting batch needs at least 16 bodies, one joint and one contact record. Smart mode, custom iteration overrides, unfamiliar endpoints, kinematic platforms and unsupported solver options retain the original group. A real contact between two trains can still make the group expensive. No distance cutoff is applied and no collision checks are skipped.
+
+Version 0.10.0 counts connected bodies as it follows joints and contacts. Once a component leaves fewer than 16 bodies outside it, there can be no valid second batch. The detector stops and sends the complete original lists to the solver. Groups with only one contact record also go straight to the solver. Any proposed split still checks every link. The scratch table now uses 16-bit indices into the game's original list of bodies.
 
 To disable just this optimization for troubleshooting, use this Steam launch option and restart the game.
 
@@ -81,9 +85,26 @@ The patch retains the packed SSE2 math and other optimizations from earlier rele
 - Ask the CPU to fetch upcoming bodies in three scans that check activation and group connected bodies into simulation islands. The lookahead stops at the array boundary. Group numbers still follow the original body order.
 - Keep the maximum squared solver error in a register across constraints. On the game's existing AVX/FMA path, overlap division with velocity updates and use separate masks for lower and upper limits. The original dot products, fused multiply-add boundaries, iteration counts and constraint order are preserved.
 
-The patch leaves Smart mode, simulation timing, contact thresholds and sleeping rules unchanged. Rendering, scripting and networking can still limit performance. For comparison with the previous release, use **Roll back** in Patch Manager if you upgraded from 0.8.0.
+The patch leaves Smart mode, simulation timing, contact thresholds and sleeping rules unchanged. Rendering, scripting and networking can still limit performance. Use **Roll back** in Patch Manager to compare with the previously installed version.
 
 ## Verification
+
+### Version 0.10.0
+
+A native Linux test compared 50,000 synthetic groups with the 0.9.0 dispatcher. The two builds made the same calls with identical ordered body, joint and contact lists in all cases. They split 39,673 groups and kept 10,327 intact. The group tests also cover 15 and 16 bodies outside the largest component, redundant edges and an early bridging contact. They passed with AddressSanitizer and UndefinedBehaviorSanitizer. Disposable installer tests upgraded from each published version from 0.1.0 through 0.9.0 and restored each previous DLL.
+
+These median CPU times cover only dispatch with a stub solver and synchronous callbacks on synthetic chains. The two builds alternated in an A/B/B/A sequence for 20 measured batches each. The first two layouts used 141 bodies, 150 joint records and 2,720 contact records. The others used 277 bodies, 293 joint records and 5,440 contact records.
+
+| Synthetic layout | 0.9.0 µs per call | 0.10.0 µs per call |
+|---|---:|---:|
+| One connected chain | 2.61 | 1.38 |
+| Ten bodies outside the largest chain | 18.60 | 1.19 |
+| First contact connects two chains | 36.50 | 3.19 |
+| Contact 2,771 connects two chains | 35.32 | 16.26 |
+| Last contact connects two chains | 35.56 | 31.68 |
+| Two independent chains | 48.37 | 45.54 |
+
+The absolute savings on one connected chain were small. The timings exclude actual constraint solving, thread scheduling and rendering. They cannot predict game FPS or multiplayer behavior.
 
 ### Version 0.9.0
 
@@ -241,5 +262,5 @@ Use Linux x86-64 with GCC, MinGW-w64, Python and filelock. Set `GAME` to your ga
 bash patches/physics-performance/runtime/build.sh
 python patches/physics-performance/tests/compare.py "$GAME/Release/ScrapMechanic.exe"
 python patches/physics-performance/tests/installer.py "$GAME"
-python Patch-Manager/build_patch_releases.py --patch physics-performance --version 0.9.0
+python Patch-Manager/build_patch_releases.py --patch physics-performance --version 0.10.0
 ```
