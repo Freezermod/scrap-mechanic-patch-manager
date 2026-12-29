@@ -5,7 +5,15 @@ static volatile LONG recent_overlap;
 
 static void release_team(PassState *state)
 {
-    while (state->helpers) release_worker(state->team[--state->helpers]);
+    // Tell all awake helpers to park before waiting for any single one.
+    unsigned ids[WAVE_LANES-1];
+    for (unsigned i = 0; i < state->helpers; ++i)
+        ids[i] = dispatch(state->team[i], NULL);
+    while (state->helpers) {
+        unsigned i = --state->helpers;
+        join_rows(state->team[i], ids[i]);
+        InterlockedExchange(&state->team[i]->busy, 0);
+    }
     InterlockedDecrement(&active_teams);
 }
 
@@ -32,9 +40,9 @@ static void prepare_team(PassState *state, void *solver, uint32_t passes)
     if (!state->size || !worker_limit ||
         !parallel_candidate(profile, passes, word(solver, 0x4c), state->size, state->kept)) return;
     unsigned concurrent = InterlockedIncrement(&active_teams);
+    DWORD last = (DWORD)InterlockedCompareExchange(&recent_overlap, 0, 0);
     DWORD now = GetTickCount();
     if (concurrent > 1) InterlockedExchange(&recent_overlap, (LONG)now);
-    DWORD last = (DWORD)InterlockedCompareExchange(&recent_overlap, 0, 0);
     unsigned target = team_target(profile, passes, word(solver, 0x4c), state->size,
                                   concurrent > 1 ? 0 : now - last);
     while (state->helpers + 1 < target) {
@@ -86,10 +94,11 @@ static float wave_pass(PassState *state, int iteration)
 {
     RowPlan *p = state->plan;
     unsigned ids[WAVE_LANES-1];
+    unsigned mxcsr = _mm_getcsr();
     for (unsigned j = 0; j < state->helpers; ++j) {
         RowWorker *worker = state->team[j];
         worker->iteration = iteration;
-        worker->mxcsr = _mm_getcsr();
+        worker->mxcsr = mxcsr;
         worker->begin = j+1;
         ids[j] = dispatch(worker, p);
     }

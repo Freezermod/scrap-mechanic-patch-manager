@@ -23,6 +23,7 @@ def main():
     parser.add_argument("--repeat", type=int, default=3, help="Timed runs per configuration")
     parser.add_argument("--limit", type=int, default=0, help="Maximum records, zero for all")
     parser.add_argument("--dependencies", action="store_true", help="Wait only for dependent lanes within a pass")
+    parser.add_argument("--inline-rows", action="store_true", help="Use Dynamic row math and capacity, keep all friction rows")
     parser.add_argument("--check-all", action="store_true", help="Extra untimed verification after every pass")
     parser.add_argument("--pin", action="store_true", help="Use the first available logical CPUs in order")
     parser.add_argument("--sanitize", action="store_true", help="Compile with ASan and UBSan")
@@ -40,11 +41,15 @@ def main():
                 parser.error(f"Unrecognized {name} row function")
             (tmp / f"{name}.bin").write_bytes(data)
         flags = ["-fsanitize=address,undefined"] if args.sanitize else []
-        subprocess.run(["gcc", "-std=c11", "-O3", "-ffp-contract=off", "-pthread",
-                        "-Wall", "-Wextra", "-Werror", *flags, HERE / "replay.c", HERE / "kernels.S",
-                        "-o", "replay"], cwd=tmp, check=True)
+        compiler = ["gcc", "-std=c11", "-O3", "-ffp-contract=off", "-pthread",
+                    "-Wall", "-Wextra", "-Werror", *flags, HERE / "kernels.S"]
+        if args.inline_rows and args.check_all:
+            subprocess.run([*compiler, HERE / "test_inline.c", "-o", "check"],
+                           cwd=tmp, check=True)
+            subprocess.run([tmp / "check"], cwd=tmp, check=True)
+        subprocess.run([*compiler, HERE / "replay.c", "-o", "replay"], cwd=tmp, check=True)
         options = [args.passes, args.repeat, args.limit, int(args.dependencies), int(args.check_all),
-                   int(args.pin)]
+                   int(args.pin), int(args.inline_rows)]
         for a in args.threads:
             for cap in args.capacity:
                 options.extend([a, cap])

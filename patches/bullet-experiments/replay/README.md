@@ -11,6 +11,12 @@ python replay.py "$EXE" --passes 50 --repeat 1 --check-all --threads 2 3 4 5 6 7
 python replay.py "$EXE" --passes 50 --repeat 1 --check-all --dependencies --sanitize
 ```
 
+## Checking Dynamic 0.12 arithmetic
+
+Add `--inline-rows --dependencies --check-all` to compare Dynamic’s inlined calculations against the original game functions. This combination first checks 262,144 individual updates across four rounding modes with denormal flushing enabled and disabled. It compares both endpoints, the complete row and the squared residual. Fixtures include a shared endpoint, exact lower and upper bounds, signed zeros and small finite values. It then checks every pass on the requested snapshots. The replay deliberately retains zero-friction rows to isolate arithmetic and scheduling from the optional filter. The in-game diagnostic covers that filter separately.
+
+With `--inline-rows`, the default two-thread capacity rises to 2550 for groups with at least 340 passes, 1024 joint rows and twice as many joint rows as contacts or more. Other cases use the original capacities. An explicit nonzero `--capacity` always takes precedence.
+
 ## Replaying an existing capture
 
 Set `SNAPSHOTS` to a trusted local row capture. Use the iteration budget from the original scene. For Simple 6 the budget is 550 including pass zero, so the replay covers passes 1 through 549.

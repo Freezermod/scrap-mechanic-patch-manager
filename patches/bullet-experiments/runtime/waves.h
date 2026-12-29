@@ -16,6 +16,15 @@ static inline unsigned wave_capacity(unsigned lanes)
     return lanes <= 2 ? 2400 : lanes >= 7 ? 1750 : 1450;
 }
 
+// Two lanes often share an articulated solve with several other groups.
+// Allow a slightly longer joint run before crossing lanes on those plans.
+static inline unsigned dynamic_capacity(unsigned lanes, unsigned passes, uint32_t joints,
+                                        uint32_t contacts)
+{
+    if (lanes == 2 && passes >= 340 && joints >= 1024 && joints >= 2*contacts) return 2550;
+    return wave_capacity(lanes);
+}
+
 // Add rows in solver order. Both endpoints include the fixed body. last[body]
 // stores one plus the most recent slot. A body can have only one owner per
 // batch. Crossing owners or exceeding a lane budget requires a later batch.

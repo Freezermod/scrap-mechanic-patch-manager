@@ -68,6 +68,10 @@ class Profiles(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "outdated"):
                             runtime.configure(game, "enable")
                     self.assertEqual(mode.read_text(), "auto\n")
+                with patch.object(runtime, "PREVIOUS_RUNTIMES", {known: "0.11.0"}):
+                    for key in runtime.PROFILES:
+                        self.assertEqual(runtime.configure(game, "profile", key)["profile"], key)
+                    runtime.configure(game, "profile", "auto")
                 self.assertEqual(runtime.configure(game, "enable")["profile"], "auto")
                 with self.assertRaises(ValueError):
                     runtime.configure(game, "profile", "balanced")

@@ -168,6 +168,8 @@ static PassState prepare(Fixture *f, Profile profile)
     }
     if (st.plan) {
         assert(plan_matches(st.plan, f->solver));
+        assert(st.plan->inline_rows == (profile == DYNAMIC_ROWS));
+        st.plan->inline_rows = FALSE; // instrument the accesses through row()
         st.plan->generic = row;
         st.plan->contact = row;
     }

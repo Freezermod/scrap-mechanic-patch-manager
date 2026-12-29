@@ -11,9 +11,10 @@ from filelock import FileLock, Timeout
 
 
 MODULE = "BulletExperiments.dll"
-RUNTIME_VERSION = "0.11.0"
+RUNTIME_VERSION = "0.12.0"
 PAYLOAD = Path(__file__).resolve().parent / "runtime" / MODULE
 PREVIOUS_RUNTIMES = {
+    "e481c40d19a6309a117f8eb33f12634a5a48f041d8a47733b713aeafafbc856f": "0.11.0",
     "354e4c2a0c15c8dff3c2418061eb702362ecc7da89130ce681f41ccc5765f8c6": "0.10.0",
     "cbee14a659ff464c7acec8ea02398cf13d54cd13cb4ecde54c7e483a11470f58": "0.9.0",
     "baeb60d10bc46bd7f43449f7184a7a275f75835bded81b9c64fbae7fd1c2d088": "0.8.0",
@@ -130,7 +131,7 @@ def configure(game, action, profile=None):
             raise ValueError("Enable the current Bullet Experiments build before choosing a profile.")
         if profile not in PROFILES:
             raise ValueError("Choose a supported Bullet Experiments profile.")
-        supported_profiles = (PROFILES if installed_version == RUNTIME_VERSION else
+        supported_profiles = (PROFILES if installed_version in (RUNTIME_VERSION, "0.11.0") else
                               V8_PROFILES if installed_version in ("0.8.0", "0.9.0", "0.10.0") else
                               V7_PROFILES if installed_version == "0.7.0" else
                               V6_PROFILES if installed_version == "0.6.0" else

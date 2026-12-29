@@ -41,7 +41,7 @@ typedef struct {
 typedef struct {
     Scene *scene;
     WaveSchedule plan;
-    unsigned lanes, passes, deps, instrument, check, pin;
+    unsigned lanes, passes, deps, instrument, check, pin, inline_rows;
     uint16_t previous[WAVE_SLOTS * WAVE_LANES];
     Worker workers[WAVE_LANES];
     _Alignas(64) atomic_uint released;
@@ -93,6 +93,8 @@ __attribute__((noinline)) static float solve(const RowTask *rows, int pass, unsi
     }
     return peak;
 }
+
+#include "../runtime/inline_rows.h"
 
 static RowTask make_task(const Scene *s, Byte *base, unsigned i)
 {
@@ -248,7 +250,8 @@ static void *run(void *arg)
                 if (t->instrument) me->waited += now() - a;
             }
             unsigned first = slot ? t->plan.ends[slot-1] : 0;
-            float v = solve(s->ordered, pass, first, t->plan.ends[slot]);
+            float v = t->inline_rows ? solve_inline(s->ordered, pass, first, t->plan.ends[slot]) :
+                                       solve(s->ordered, pass, first, t->plan.ends[slot]);
             if (v > peak) peak = v;
             int final = batch + 1 == t->plan.batches;
             if (final) me->peak[pass] = peak;
@@ -316,7 +319,7 @@ static double median_ms(uint64_t *times, unsigned n)
 
 int main(int argc, char **argv)
 {
-    if (argc < 11 || !(argc % 2)) fail("Run via replay.py");
+    if (argc < 12 || (argc % 2)) fail("Run via replay.py");
     if (!__builtin_cpu_supports("fma") || !__builtin_cpu_supports("sse4.1"))
         fail("The native row kernels require FMA and SSE4.1");
     FILE *f = fopen(argv[1], "rb");
@@ -353,12 +356,14 @@ int main(int argc, char **argv)
             compare_bytes(&s, passes-1);
             memcpy(s.parallel, s.raw, s.bytes);
         }
-        for (int k = 9; k < argc; k += 2) {
-            Team t = {.scene=&s, .lanes=atoi(argv[k]), .passes=passes, .deps=deps, .pin=pin};
+        for (int k = 10; k < argc; k += 2) {
+            Team t = {.scene=&s, .lanes=atoi(argv[k]), .passes=passes, .deps=deps, .pin=pin,
+                      .inline_rows=atoi(argv[9])};
             unsigned cap = atoi(argv[k+1]);
             if (t.lanes < 2 || t.lanes > WAVE_LANES || (pin && t.lanes > ncpus))
                 fail("Unavailable thread count");
-            if (!cap) cap = wave_capacity(t.lanes);
+            if (!cap) cap = t.inline_rows ? dynamic_capacity(t.lanes, passes, s.h.joints, s.h.contacts) :
+                                           wave_capacity(t.lanes);
             prepare(&t, cap);
             if (check) {
                 t.check = 1;

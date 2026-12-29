@@ -9,6 +9,7 @@ typedef struct {
 } RowTask;
 
 #include "joint_order.h"
+#include "inline_rows.h"
 
 // Helpers may advance independently between barriers. Each lane has one
 // writer. Separate progress counters to avoid cache-line ping-pong.
@@ -23,6 +24,7 @@ typedef struct RowPlan {
     uint16_t *needs;
     LaneProgress progress[WAVE_LANES];
     unsigned lanes;
+    BOOL inline_rows;
     SolveRow generic, contact;
     Byte *bodies, *joints, *contacts, *friction;
     uint32_t nj, nc, nb;
@@ -55,7 +57,8 @@ static RowPlan *plan_rows(void *solver, PassState *state, uint32_t passes)
           (generic == 0x4b40538f && contact == 0xf92fb9bf))) return NULL;
     uint32_t total = nj + 2*nc;
     unsigned lanes = state->helpers ? state->helpers + 1 : 2;
-    unsigned capacity = wave_capacity(lanes);
+    unsigned capacity = state->profile == DYNAMIC_ROWS ?
+        dynamic_capacity(lanes, passes, nj, nc) : wave_capacity(lanes);
     RowPlan *p = calloc(1, sizeof *p + total * sizeof(RowTask) +
                         (state->helpers ? sizeof(WaveSchedule) +
                          lanes*lanes*WAVE_BATCHES*sizeof(uint16_t) : 0));
@@ -68,6 +71,9 @@ static RowPlan *plan_rows(void *solver, PassState *state, uint32_t passes)
         p->lanes = lanes;
         for (unsigned i = 0; i < lanes; ++i) atomic_init(&p->progress[i].through, 0);
     }
+    // The selected game functions use the same AVX, FMA and SSE4.1 features.
+    // Leave Native Parallel and fixed-width control profiles on those functions.
+    p->inline_rows = state->profile == DYNAMIC_ROWS;
     p->nj = nj;
     p->nc = nc;
     p->nb = nb;
@@ -149,6 +155,7 @@ static BOOL plan_matches(const RowPlan *p, void *solver)
 
 static float solve_range(const RowPlan *p, int iteration, uint32_t begin, uint32_t end)
 {
+    if (p->inline_rows) return solve_inline(p->tasks, iteration, begin, end);
     float peak = 0;
     for (uint32_t i = begin; i < end; ++i) {
         const RowTask *task = p->tasks + i;

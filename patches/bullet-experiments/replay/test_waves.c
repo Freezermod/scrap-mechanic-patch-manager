@@ -46,6 +46,11 @@ static void check(unsigned lanes, unsigned capacity, uint32_t bodies)
 
 int main(void)
 {
+    assert(dynamic_capacity(2, 340, 1024, 512) == 2550);
+    assert(dynamic_capacity(2, 210, 1182, 410) == 2400);
+    assert(dynamic_capacity(2, 550, 1023, 510) == 2400);
+    assert(dynamic_capacity(2, 550, 1024, 513) == 2400);
+    assert(dynamic_capacity(4, 550, 1182, 410) == 1450);
     uint16_t needs[4 * 4 * 4] = {0};
     wave_link(needs, 4, 13, 0);  // unseen body
     wave_link(needs, 4, 13, 6);  // same owner
@@ -66,6 +71,7 @@ int main(void)
         for (unsigned bodies = 1; bodies <= 2048; bodies *= 2) {
             check(n, wave_capacity(n), bodies);
             check(n, 2400, bodies);
+            check(n, 2550, bodies);
             check(n, 7, bodies);
         }
     }

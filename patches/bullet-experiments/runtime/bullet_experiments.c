@@ -1,6 +1,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <stdint.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
@@ -279,7 +280,8 @@ static float pass(void *solver, int iteration, void **bodies, int nb,
         ++state->callback_passes_skipped;
     }
     float residual;
-    if (state && state->plan && !legacy_count && iteration > 0 &&
+    if (state && state->plan && (!state->plan->waves || state->helpers) &&
+        !legacy_count && iteration > 0 &&
         iteration < (int)word(info, INFO_ITERATIONS) && plan_matches(state->plan, solver)) {
         if (state->history)
             advance_impulses(state->plan, state->history, iteration, (int)word(info, INFO_ITERATIONS));
@@ -292,6 +294,10 @@ static float pass(void *solver, int iteration, void **bodies, int nb,
             compare_native(state->check, solver, iteration, bodies, nb, manifolds,
                            nm, joints, info, debug, residual);
 #endif
+            // Any additional passes requested by individual joints run in
+            // the game. Do not spin during those passes or group teardown.
+            if (iteration + 1 == (int)word(info, INFO_ITERATIONS))
+                release_team(state);
         } else if (state->worker) residual = parallel_pass(state, iteration);
         else {
             Schedule *s = &state->plan->schedule;
@@ -324,7 +330,8 @@ static float pass(void *solver, int iteration, void **bodies, int nb,
         // A joint-only pass cannot establish that the omitted contacts have converged.
         if (residual == 0.0f) residual = 1.0f;
     }
-    if (state && iteration == 0 && uses_callbacks(state->profile)) {
+    if (state && iteration == 0 && uses_callbacks(state->profile) &&
+        (state->profile < NATIVE_ROWS || (isfinite(residual) && residual > 0.0f))) {
         // Let the original path initialize any body mappings before dropping its empty calls.
         state->callbacks_ready = callbacks_are_empty(solver, joints, nj);
         if (state->profile >= PARALLEL_ROWS &&
