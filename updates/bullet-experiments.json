@@ -2,15 +2,33 @@
   "schema": 1,
   "id": "bullet-experiments",
   "name": "Bullet Experiments",
-  "description": "Parallel, Auto and Traction support Simple 1\u20138 on 0.7.3.776. Test on a copy. Requires SM-DLL-Injector 1.8.",
-  "version": "0.10.0",
+  "description": "Parallel, Native Parallel and Dynamic support Simple 1–8 on 0.7.3.776. Test on a copy. Requires SM-DLL-Injector 1.8.",
+  "version": "0.13.0",
   "entry_point": "bullet_experiments.py",
   "paths": [
     "game"
   ],
-  "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/bullet-experiments-v0.10.0/bullet-experiments-0.10.0.zip",
-  "sha256": "c4414842d3307bfc390c920cf417ef412aa4bc9552c4881b28576d9d2bb4449e",
+  "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/bullet-experiments-v0.13.0/bullet-experiments-0.13.0.zip",
+  "sha256": "a94f4a44b9b1e7201950141d1b9fa40f6d094f3d4a6b32a4229743f401c3a64d",
   "history": [
+    {
+      "version": "0.12.0",
+      "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/bullet-experiments-v0.12.0/bullet-experiments-0.12.0.zip",
+      "sha256": "25bed0513506473bd472a8a195fa427d9cdc6d220e3a73085608bae76b245dd2",
+      "entry_point": "bullet_experiments.py"
+    },
+    {
+      "version": "0.11.0",
+      "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/bullet-experiments-v0.11.0/bullet-experiments-0.11.0.zip",
+      "sha256": "bd31eb4d0d6644e1f020183f4bb0c0c74333d5dcf403c2d9ba7d0c2bda4c6b3c",
+      "entry_point": "bullet_experiments.py"
+    },
+    {
+      "version": "0.10.0",
+      "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/bullet-experiments-v0.10.0/bullet-experiments-0.10.0.zip",
+      "sha256": "c4414842d3307bfc390c920cf417ef412aa4bc9552c4881b28576d9d2bb4449e",
+      "entry_point": "bullet_experiments.py"
+    },
     {
       "version": "0.9.0",
       "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/bullet-experiments-v0.9.0/bullet-experiments-0.9.0.zip",

@@ -2,15 +2,27 @@
   "schema": 1,
   "id": "physics-performance",
   "name": "Physics Performance (experimental)",
-  "description": "Parallelizes physics setup in large worlds and speeds up compound collision checks. Requires SM-DLL-Injector 1.8 and game 0.7.3.776.",
-  "version": "0.10.0",
+  "description": "Speeds up sensor scans and compound collisions, and parallelizes physics setup. Requires SM-DLL-Injector 1.8 and game 0.7.3.776.",
+  "version": "0.12.0",
   "entry_point": "physics_performance.py",
   "paths": [
     "game"
   ],
-  "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/physics-performance-v0.10.0/physics-performance-0.10.0.zip",
-  "sha256": "13bf27fe616303aa0c947a0f31169ab1fe699edb6a7de059602f9509d7146c5c",
+  "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/physics-performance-v0.12.0/physics-performance-0.12.0.zip",
+  "sha256": "485f78fb3abd0b29dffac14410e2b511e93d7faa9d2d7f6ac32133f152bf5828",
   "history": [
+    {
+      "version": "0.11.0",
+      "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/physics-performance-v0.11.0/physics-performance-0.11.0.zip",
+      "sha256": "dc7c5d08a8c2042b5e3a9f0bcf3037009dd5ff4f8fed8c8143c3aceffd098184",
+      "entry_point": "physics_performance.py"
+    },
+    {
+      "version": "0.10.0",
+      "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/physics-performance-v0.10.0/physics-performance-0.10.0.zip",
+      "sha256": "13bf27fe616303aa0c947a0f31169ab1fe699edb6a7de059602f9509d7146c5c",
+      "entry_point": "physics_performance.py"
+    },
     {
       "version": "0.9.0",
       "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/physics-performance-v0.9.0/physics-performance-0.9.0.zip",
