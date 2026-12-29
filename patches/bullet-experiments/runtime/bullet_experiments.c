@@ -28,7 +28,7 @@ enum {
 };
 
 typedef enum {
-    BASELINE, CAP200, CAP190, CALLBACKS, CONTACT160, WARMSTART, COMBINED, ALL_EXPERIMENTS, PERFORMANCE = 9, ADAPTIVE, TURBO, SPRINT, CONTINUOUS
+    BASELINE, CAP200, CAP190, CALLBACKS, CONTACT160, WARMSTART, COMBINED, ALL_EXPERIMENTS, PERFORMANCE = 9, ADAPTIVE, TURBO, SPRINT, CONTINUOUS, TRACTION
 } Profile;
 
 typedef struct {
@@ -137,7 +137,7 @@ static BOOL callbacks_are_empty(void *solver, void **joints, int count)
 
 static BOOL uses_callbacks(Profile profile)
 {
-    return profile == CALLBACKS || profile == CONTINUOUS || profile == COMBINED || profile == ALL_EXPERIMENTS ||
+    return profile == TRACTION || profile == CALLBACKS || profile == CONTINUOUS || profile == COMBINED || profile == ALL_EXPERIMENTS ||
            profile == PERFORMANCE || profile == ADAPTIVE || profile == TURBO || profile == SPRINT;
 }
 
@@ -220,6 +220,45 @@ static BOOL reduce_contacts(PassState *state, void *solver, int iteration)
     return TRUE;
 }
 
+// A Coulomb interval [-mu*N, mu*N] is always zero for mu == 0.
+// After one native pass, a zero accumulator cannot change the velocity.
+// Keep all four lanes if any still needs an impulse correction.
+static BOOL zero_friction(const Byte *row)
+{
+    const uint32_t diagonal = word(row, 0x84);
+    if (word(row, 0x80) != 0 || diagonal < 0x00800000 || diagonal >= 0x7f800000)
+        return FALSE;
+    for (int lane = 0; lane < 4; ++lane)
+        if (word(row, 0x70 + 4*lane) & 0x7fffffff) return FALSE;
+    return TRUE;
+}
+
+static void prepare_friction(PassState *state, void *solver)
+{
+    prepare_indices(state, solver);
+    const Byte *rows = pointer(solver, 0x78);
+    for (uint32_t i = 0; i < state->size; ++i) {
+        if (!zero_friction(rows + i * 0xc0)) state->indices[state->kept++] = i;
+    }
+}
+
+static float traction_pass(PassState *state, void *solver, int iteration, void **bodies, int nb,
+                           void **manifolds, int nm, void **joints, int nj, const void *info, void *debug)
+{
+    const uint32_t n = state->size;
+    if (!n || n == state->kept || n != word(solver, 0x6c) || n != word(solver, 0x2c))
+        return original_pass(solver, iteration, bodies, nb, manifolds, nm, joints, nj, info, debug);
+    Byte *order = pointer(solver, 0xf8);
+    memcpy((Byte *)solver + 0xf8, &state->indices, sizeof(void *));
+    put_word(solver, 0x6c, state->kept);
+    float residual = original_pass(solver, iteration, bodies, nb, manifolds, nm, joints, nj, info, debug);
+    put_word(solver, 0x6c, n);
+    memcpy((Byte *)solver + 0xf8, &order, sizeof(void *));
+    state->stats.visits += n;
+    state->stats.omitted += n - state->kept;
+    return residual;
+}
+
 static float pass(void *solver, int iteration, void **bodies, int nb,
                         void **manifolds, int nm, void **joints, int nj,
                         const void *info, void *debug)
@@ -259,8 +298,15 @@ static float pass(void *solver, int iteration, void **bodies, int nb,
         legacy_count = 0;
         ++state->callback_passes_skipped;
     }
-    float residual = original_pass(solver, iteration, bodies, nb, manifolds, nm,
-                                    joints, legacy_count, info, debug);
+    float residual;
+    if (state && state->profile == TRACTION) {
+        residual = traction_pass(state, solver, iteration, bodies, nb, manifolds, nm,
+                                 joints, legacy_count, info, debug);
+        if (!iteration) prepare_friction(state, solver);
+    } else {
+        residual = original_pass(solver, iteration, bodies, nb, manifolds, nm,
+                                 joints, legacy_count, info, debug);
+    }
     if (compact) {
         memcpy((Byte *)solver + 0xb8, &normal, sizeof(void *));
         memcpy((Byte *)solver + 0xf8, &friction, sizeof(void *));
@@ -382,6 +428,7 @@ static BOOL replace(void **slot, void *expected, void *replacement)
 
 static Profile parse_profile(const wchar_t *text)
 {
+    if (wcscmp(text, L"traction") == 0) return TRACTION;
     if (wcscmp(text, L"callbacks") == 0) return CALLBACKS;
     if (wcscmp(text, L"contact160") == 0) return CONTACT160;
     if (wcscmp(text, L"warmstart") == 0) return WARMSTART;

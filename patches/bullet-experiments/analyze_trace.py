@@ -1,4 +1,4 @@
-"""Summarize per-pass diagnostics from a Bullet Experiments 0.3 or 0.4 trace."""
+"""Summarize per-pass diagnostics from a Bullet Experiments 0.3 or later trace."""
 
 import argparse
 from collections import Counter
@@ -25,7 +25,7 @@ def analyze(raw, bodies):
     stats = details + LIMIT * DETAIL.size
     if (version != 1 or width != RECORD.size or not 0 < count <= capacity or frequency <= 0
             or len(raw) not in (stats, stats + LIMIT * CONTACT_STATS.size)):
-        raise ValueError("Expected a complete 0.3 or 0.4 trace with per-pass diagnostics")
+        raise ValueError("Expected a complete 0.3 or later trace with per-pass diagnostics")
     visits = skipped = refreshed = eligible = 0
     rows, curves, budgets = [], [], Counter()
     for index in range(min(count, LIMIT)):
@@ -55,7 +55,9 @@ def analyze(raw, bodies):
     print("Whole trace (contact skips, callback skips, warm starts)", COUNTERS.unpack_from(raw, counters))
     print("Group (budget, actual passes, mode, skips within first 210 passes)", dict(budgets))
     print("Median rows (contact, joint, friction, rolling)", tuple(map(median, zip(*rows))))
-    if visits:
+    if visits and profile >= 14:
+        print(f"Skipped {skipped}/{visits} friction indices ({100*skipped/visits:.2f}%) in {eligible} groups")
+    elif visits:
         print(f"Filtered {skipped}/{visits} contact pairs across passes ({100*skipped/visits:.2f}%), "
               f"{refreshed} list rebuilds in {eligible} eligible groups")
     for index, values in enumerate(zip(*curves), 1):
