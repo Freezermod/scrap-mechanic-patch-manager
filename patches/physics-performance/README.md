@@ -1,6 +1,6 @@
 # Physics Performance (experimental)
 
-This optional patch targets Scrap Mechanic 0.7.3.776 on x86-64. Version 0.9.0 lets the game solve independent mechanisms in parallel when their collision bounds overlap. Version 0.10.0 reduces the work needed to decide when to keep a group together.
+This optional patch targets Scrap Mechanic 0.7.3.776 on x86-64. Version 0.9.0 lets the game solve independent mechanisms in parallel when their collision bounds overlap. Version 0.10.0 reduces the work needed to decide when to keep a group together. The local 0.11.0 preview accelerates the search for overlapping moving objects.
 
 ## Installation
 
@@ -12,11 +12,19 @@ Close the game. The patch uses SM-DLL-Injector 1.8, which the Networking Fix ins
 https://raw.githubusercontent.com/Freezermod/scrap-mechanic-patch-manager/main/updates/physics-performance.json
 ```
 
-The installer checks the game routines and loader before installing `Release/DLLModules/PhysicsPerformance.dll`. The module checks all 20 code regions again at startup and skips the changes if they differ. The game executable and saves stay untouched. Close the game and select **Disable** to remove the module. Other modules and the shared loader remain installed.
+The installer checks the game routines and loader before installing `Release/DLLModules/PhysicsPerformance.dll`. The module checks all 22 code regions again at startup and skips the changes if they differ. The game executable and saves stay untouched. Close the game and select **Disable** to remove the module. Other modules and the shared loader remain installed.
 
 For a comparison, load the same busy scene with the patch disabled and enabled. Restart between runs. Keep the camera, physics quality and other patches fixed. Compare tick rate and FPS for the same moving mechanism over a minute each, after the world has loaded. Smart mode can change settings during a run, so a fixed quality is easier to compare. Check for changes in motion or contacts too.
 
 ## What changes
+
+### Moving objects
+
+When an object moves, the broad phase checks its collision bounds against trees of other bounds. A large creation can trigger many visits to internal nodes before a candidate pair reaches the next collision stage.
+
+The 0.11.0 preview keeps the current node pointers in registers while descending. After each expansion, the game still has all the original pairs on its pending stack. The traversal continues directly with the pair it just pushed last. It tests the original three axes together and ignores the unused fourth component. Identical nodes still take the special self-pair path. The game keeps its own stack allocator, capacity checks, leaf callback and pair counter. The walk reloads the stack after each callback and allocation. No result survives a tree walk.
+
+Two contact calculations also keep the velocity at the point of contact in SIMD registers. This avoids reloading a full vector immediately after separate scalar stores. Both bodies use the original order of arithmetic operations.
 
 ### Independent mechanisms in the same island
 
@@ -88,6 +96,14 @@ The patch retains the packed SSE2 math and other optimizations from earlier rele
 The patch leaves Smart mode, simulation timing, contact thresholds and sleeping rules unchanged. Rendering, scripting and networking can still limit performance. Use **Roll back** in Patch Manager to compare with the previously installed version.
 
 ## Verification
+
+### Version 0.11.0
+
+The two contact sites passed 800,000 bitwise comparisons with the original instructions, including signed zero, subnormal and nonfinite inputs. A separate four-train diagnostic sampled one tree walk in eight and matched all 183,379 candidate pairs in order across 51,775 completed comparisons.
+
+The Linux harness runs the original Win64 broad-phase function and its patched counterpart with synthetic trees. It relocates only the four calls to the aligned allocator and deallocator in each test copy, after verifying their targets. On 2,000 randomized walks and additional edge cases, the two functions reported the same 611,106 ordered leaf pairs. Tests cover null roots, shared trees, touching boxes, separated axes, a NaN, relocation of the pending stack in a callback and 321-leaf skew trees that grow the stack from 128 to 1,024 entries. The callback that moves a leaf also relocates the stack, so the next walk step must use the updated storage and bounds.
+
+Set `SM_BENCH_BROADPHASE=1` when invoking `tests/compare.py` for an optional timing comparison. It alternates original, preview, preview and original on two synthetic 400-leaf trees. Each timing averages twelve traversals with a trivial counting callback. This isolates tree traversal. The game also creates real pairs, runs contact detection, solves constraints and renders the world. This test cannot determine the change in frame rate, long-term trajectories or network synchronization.
 
 ### Version 0.10.0
 
@@ -228,7 +244,7 @@ Two runs per version on fresh copies of the same offline creative train scene av
 
 ### Reproducible checks
 
-The test harness uses the installed game's original instructions, the assembled replacement blocks and a native build of the C scans. It checks all 27 edit boundaries and the solver dispatch pointer, validates region fingerprints and verifies the activation and bounds callback targets. It compares one million cases for bounds, overlap decisions, new and cached transforms and maximum solver errors. The AVX/FMA test compares two million solver updates bit for bit, including returned residuals, impulses and velocities. It also checks callback order, body state and island parent links across different array lengths.
+The test harness uses the installed game's original instructions, the assembled replacement blocks and a native build of the C scans. It checks all 30 edit boundaries and the solver dispatch pointer, validates region fingerprints and verifies the activation and bounds callback targets. It compares one million cases for bounds, overlap decisions, new and cached transforms and maximum solver errors. The AVX/FMA test compares two million solver updates bit for bit, including returned residuals, impulses and velocities. It also checks callback order, body state and island parent links across different array lengths.
 
 The harness also compares 250,000 inputs for box corners, small hulls, projected bounds, initial support queries and GJK transforms with the original game instructions. It repeats the same sequence with subnormal values flushed to zero. Tests include signed zero, tied vertices, nonfinite inputs and planar projection. The transform tests supply the two support points directly and check the coordinates passed to the next iteration.
 
@@ -262,5 +278,5 @@ Use Linux x86-64 with GCC, MinGW-w64, Python and filelock. Set `GAME` to your ga
 bash patches/physics-performance/runtime/build.sh
 python patches/physics-performance/tests/compare.py "$GAME/Release/ScrapMechanic.exe"
 python patches/physics-performance/tests/installer.py "$GAME"
-python Patch-Manager/build_patch_releases.py --patch physics-performance --version 0.10.0
+python Patch-Manager/build_patch_releases.py --patch physics-performance --version 0.11.0
 ```

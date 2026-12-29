@@ -29,6 +29,9 @@ BLOCK(scatter);
 BLOCK(activation);
 BLOCK(limits);
 BLOCK(contact);
+BLOCK(point_a);
+BLOCK(point_b);
+BLOCK(broadphase);
 
 typedef struct {
     DWORD rva, size, fingerprint;
@@ -50,6 +53,8 @@ static const Region regions[] = {
     {0xcf89d0, 0x80, 0xf5764d7e},
     {0xcee2a0, 0x15e, 0x3cf2381c},
     {0xcee880, 0x104, 0x7e7038b6},
+    {0xcad1b0, 0x435, 0xa3d01d1d},
+    {0x89ed77, 0x668, 0x1c9b557e},
     {0xca2210, 0x27, 0x08d5d094},
     {0xa5b7d0, 0x2867, 0xdc36009a},
     {0xcf20d0, 0x12c, 0x8e170e09},
@@ -93,6 +98,9 @@ static const Edit edits[] = {
     EDIT(activation, 0xcf89f1, 0x48),
     EDIT(limits, 0xcee315, 0xdf),
     EDIT(contact, 0xcee8d1, 0xae),
+    EDIT(point_a, 0x89ee24, 0xad),
+    EDIT(point_b, 0x89ef28, 0xad),
+    EDIT(broadphase, 0xcad3aa, 0x1d8),
 };
 
 // Leave custom affinity masks, other CPU layouts and incomplete topology

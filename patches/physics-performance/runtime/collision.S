@@ -789,3 +789,156 @@ extents_code:
     .org extents_code+0x109, 0x90
 .Lextents_done:
 extents_end:
+
+/* Dynamic broad phase. Enter from the native pop after initial setup, a
+ * callback or stack growth. RCX is valid until the next call. EDI counts
+ * deferred pairs only, excluding RDX/R8. Keep even the current pair in the
+ * backing array so a native resize copies exactly the same entries. */
+.global broadphase_code, broadphase_end
+broadphase_code:
+.Lbp_entry:
+    mov rdx, [rsp+0x20]
+    mov r8, [rsp+0x28]
+    mov rcx, [rbx+0x30]
+    jmp .Lbp_test
+
+.Lbp_pop:
+    test edi, edi
+    jz .Lbp_entry+(0xcad5a7-0xcad3aa)
+    dec edi
+    mov eax, edi
+    shl rax, 4
+    mov rdx, [rcx+rax]
+    mov r8, [rcx+rax+8]
+.Lbp_test:
+    cmp rdx, r8
+    je .Lbp_self
+    movups xmm1, [r8+0x10]
+    cmpltps xmm1, [rdx]
+    movups xmm0, [rdx+0x10]
+    cmpltps xmm0, [r8]
+    orps xmm1, xmm0
+    movmskps eax, xmm1
+    test al, 7
+    jnz .Lbp_pop
+
+    mov eax, edi
+    shl rax, 4
+    add rax, rcx
+    mov r9, [rdx+0x30]
+    mov r10, [r8+0x30]
+    test r9, r9
+    jz .Lbp_left_leaf
+    mov r11, [rdx+0x28]
+    test r10, r10
+    jnz .Lbp_both
+
+    /* (A0,B) (A1,B) */
+    mov [rax], r11
+    mov [rax+8], r8
+    mov [rax+16], r9
+    mov [rax+24], r8
+    mov rdx, r9
+    inc edi
+.Lbp_descend:
+    cmp edi, r15d
+    jle .Lbp_test
+    /* Undo the fast pop. Let the original growth path handle this entry. */
+    inc edi
+    jmp .Lbp_entry+(0xcad2d0-0xcad3aa)
+
+.Lbp_both:
+    /* (A0,B0) (A1,B0) (A0,B1) (A1,B1) */
+    mov r8, [r8+0x28]
+    mov [rax], r11
+    mov [rax+8], r8
+    mov [rax+16], r9
+    mov [rax+24], r8
+    mov [rax+32], r11
+    mov [rax+40], r10
+    mov [rax+48], r9
+    mov [rax+56], r10
+    mov rdx, r9
+    mov r8, r10
+    add edi, 3
+    jmp .Lbp_descend
+
+.Lbp_left_leaf:
+    test r10, r10
+    jz .Lbp_callback
+    /* (A,B0) (A,B1) */
+    mov r8, [r8+0x28]
+    mov [rax], rdx
+    mov [rax+8], r8
+    mov [rax+16], rdx
+    mov [rax+24], r10
+    mov r8, r10
+    inc edi
+    jmp .Lbp_descend
+
+.Lbp_self:
+    mov r8, [rdx+0x30]
+    test r8, r8
+    jz .Lbp_pop
+    /* (A0,A0) (A1,A1) (A0,A1) */
+    mov rdx, [rdx+0x28]
+    mov eax, edi
+    shl rax, 4
+    add rax, rcx
+    mov [rax], rdx
+    mov [rax+8], rdx
+    mov [rax+16], r8
+    mov [rax+24], r8
+    mov [rax+32], rdx
+    mov [rax+40], r8
+    add edi, 2
+    jmp .Lbp_descend
+    .org broadphase_code+0x1d8, 0x90
+.Lbp_callback:
+broadphase_end:
+
+
+/* Velocity reported for each endpoint of a contact. Use the same
+ * coordinate products and the same order as the scalar game code.
+ * The fourth component is +0, regardless of padding or rounding.
+ * Read three floats from position, contact and angular velocity. */
+.macro point_velocity body, position, linear, result
+    movq xmm0, [r13+\position]
+    movss xmm1, [r13+\position+8]
+    movq xmm2, [\body+0x40]
+    movss xmm3, [\body+0x48]
+    movq xmm4, [\body+0x1c0]
+    movss xmm5, [\body+0x1c8]
+    movlhps xmm0, xmm1
+    movlhps xmm2, xmm3
+    movlhps xmm4, xmm5
+    subps xmm0, xmm2
+    pcmpeqd xmm5, xmm5
+    psrldq xmm5, 4
+    pshufd \result, xmm0, 0xd2
+    pshufd xmm1, xmm4, 0xc9
+    pshufd xmm2, xmm0, 0xc9
+    pshufd xmm3, xmm4, 0xd2
+    mulps \result, xmm1
+    mulps xmm2, xmm3
+    movaps xmm0, \linear
+    andps xmm0, xmm5
+    subps \result, xmm2
+    addps \result, xmm0
+    andps \result, xmm5
+    movaps [rbp-0x39], \result
+.endm
+
+.global point_a_code, point_a_end, point_b_code, point_b_end
+point_a_code:
+    point_velocity rsi, 0x30, xmm11, xmm9
+    jmp .Lpoint_a
+    .org point_a_code+0xad, 0x90
+.Lpoint_a:
+point_a_end:
+point_b_code:
+    point_velocity rbx, 0x20, xmm10, xmm8
+    jmp .Lpoint_b
+    .org point_b_code+0xad, 0x90
+.Lpoint_b:
+point_b_end:

@@ -114,12 +114,23 @@ with tempfile.TemporaryDirectory() as folder:
                 (tmp / "children.bin").write_bytes(routine[0x6ee:0xd2f])
             if base == 0xd4b9b0:
                 (tmp / "old_scatter.bin").write_bytes(routine[:0xdd])
-            if base in (0xcee2a0, 0xcee880, 0xca2ee0):
+            if base == 0xcad1b0:
+                for pos, target in ((0x74, 0xca0b70), (0xb6, 0xca0b80),
+                                    (0x16a, 0xca0b70), (0x1b8, 0xca0b80)):
+                    assert routine[pos] == 0xe8
+                    assert base + pos + 5 + struct.unpack_from("<i", routine, pos+1)[0] == target
+            if base in (0xcee2a0, 0xcee880, 0xca2ee0, 0xcad1b0):
                 (tmp / f"old_{base:x}.bin").write_bytes(routine)
                 (tmp / f"new_{base:x}.bin").write_bytes(patched)
 
     assert len(checked) == len(edits)
     print(f"Checked {len(checked)} edit sites in {len(REGIONS)} original code regions.", flush=True)
+    run("gcc", "-O2", "-Wall", "-Wextra", "-Werror", tests / "broadphase.c",
+        tests / "broadphase.S", "-o", "broadphase")
+    run("./broadphase")
+    run("gcc", "-O2", "-Wall", "-Wextra", "-Werror", tests / "point.c", tests / "point.S",
+        "-o", "point")
+    run("./point")
     run("gcc", "-O2", "-Wall", "-Wextra", "-Werror", tests / "compare.c", tests / "compare.S",
         "-o", "compare", "-lm", "-pthread")
     run("./compare")
