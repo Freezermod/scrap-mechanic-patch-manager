@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory() as folder, Path(sys.argv[1]).open("rb") as ga
     regions = re.findall(
         r"\{(0x\w+), (0x\w+), (0x\w+), (\w+), (0x\w+), (\w+)_code, \6_end\}",
         (runtime / "renderer.c").read_text())
-    assert len(regions) == len(REGIONS) == 4
+    assert len(regions) == len(REGIONS) == 5
     for (pos, size, _), (*fields, name) in zip(REGIONS, regions):
         rva, length, digest, offset, span = (int(v, 0) for v in fields)
         assert (pos + 0xc00, size) == (rva, length)
@@ -41,6 +41,13 @@ with tempfile.TemporaryDirectory() as folder, Path(sys.argv[1]).open("rb") as ga
         assert h == digest
         replacement = code[symbols[name + "_code"]:symbols[name + "_end"]]
         assert len(replacement) == span and offset + span <= size
+        if name == "standalone":
+            assert offset == 0x5f and span == 0xc9
+            assert (runtime / "RendererPerformance.dll").read_bytes().count(replacement) == 1
+            patched = original[:offset] + replacement + original[offset+span:]
+            (tmp / "original_standalone.bin").write_bytes(original)
+            (tmp / "patched_standalone.bin").write_bytes(patched)
+            continue
         if name == "mesh":
             assert offset == 0xa6 and span == 0x52
         if name == "box":
@@ -58,6 +65,11 @@ with tempfile.TemporaryDirectory() as folder, Path(sys.argv[1]).open("rb") as ga
             continue
         (tmp / f"original_{name}.bin").write_bytes(original[offset:offset+span])
         (tmp / f"patched_{name}.bin").write_bytes(replacement)
+    run("gcc", "-O3", "-ffp-contract=off", "-Wall", "-Wextra", "-Werror",
+        tests / "standalone.c", tests / "standalone.S", "-o", "standalone")
+    run("./standalone")
+    if "--standalone" in sys.argv:
+        sys.exit(0)
     run("gcc", "-O2", "-ffp-contract=off", "-Wall", "-Wextra", "-Werror",
         tests / "compare.c", tests / "compare.S", "-lm", "-o", "compare")
     run("./compare")

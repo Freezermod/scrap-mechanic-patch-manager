@@ -1,14 +1,22 @@
 # Bullet Experiments
 
-An independent solver patch for Scrap Mechanic 0.7.3.776. It works alongside Physics Performance 0.9.0 and 0.10.0 and intercepts the concrete Bullet solver after that patch's group dispatch.
+An independent solver patch for Scrap Mechanic 0.7.3.776. It works alongside Physics Performance 0.9.0 through 0.12.0 and intercepts the concrete Bullet solver after that patch's group dispatch.
 
 ## Installation and versions
 
-Patch Manager 1.9.0 lists versions 0.2.0 through 0.10.0 online. Close the game, choose a version in Physics → Solver, select a profile, and restart on a disposable single-player save. The previous selection is retained when supported. An unavailable profile resets to the callback-only default on the older builds. These are experiments. Network synchronization with a remote client remains untested.
+Patch Manager 1.10.0 lists versions 0.2.0 through 0.13.0 online. Close the game, choose a version in Physics → Solver, select a profile, and restart on a disposable single-player save. The previous selection is retained when supported. Check your profile after a downgrade because older versions support fewer choices. These are experiments. Network synchronization with a remote client remains untested.
 
-**Start with Parallel for trains.** New installations select Parallel. During an upgrade, check the profile in the manager as it keeps an existing choice such as Auto. Change the physics quality inside the game. Parallel, Auto and Traction use the native Simple settings below starting with 0.9.0.
+**Try Dynamic on Simple 6 for trains.** New installations select Parallel. During an upgrade, check the profile in the manager as it keeps an existing choice such as Auto. Change the physics quality inside the game. Parallel, Auto and Traction use the native Simple settings below starting with 0.9.0.
 
-### Local 0.12.0 preview
+### Version 0.13.0
+
+**Dynamic** now computes the angular and linear dot products for each body together in one 256-bit AVX instruction. Each half uses the same three components as before. Joint and friction rows skip the two limit corrections only when every impulse component is strictly inside its bounds. Ties, out-of-range and unordered comparisons follow the existing correction path. This requires the same verified game functions as 0.12.0. The pass count, order, zero-friction filter and worker policy are unchanged. Native Parallel still uses the selected game functions.
+
+Tests with all friction rows retained matched the reference on 21,327 solver passes from trains and dense contacts. In a separate four-train test with the usual Dynamic filter, 52,155 passes matched on body state, joints, normal contacts and residual. Only the sign of zero differed in friction data. This compares individual passes on equal inputs. Test driving and multiplayer separately.
+
+For comparisons, keep Simple quality fixed and Dynamic at 0.13.0 and switch Collisions between 0.11.0 and 0.12.0 to isolate the effect of sensor sweeps.
+
+### Version 0.12.0
 
 **Native Parallel works with Physics Performance 0.10 enabled.** This is a useful everyday combination. Turn off **Physics → Collisions** to isolate scheduling with the original game functions. For an A/B test of solver profiles, keep the same Collisions setting throughout. The game can split independent groups differently with Collisions on. That can change when a group reaches zero residual. Both modules retain the same requested iteration limit for a given Simple level.
 
@@ -22,7 +30,7 @@ With Physics Performance 0.10 on in a solo Simple 6 test, the diagnostic DLL com
 
 ### CPU profiles since 0.11.0
 
-Use the matching preview manager and choose **Physics → Solver** with the game closed. The default stays **Parallel**. The previous public manager can still install its published versions. To return to the reference build, select **Parallel** and version **0.10.0** before switching back to the public manager.
+Use Patch Manager 1.10.0 or later and choose **Physics → Solver** with the game closed. To return to the reference build, select **Parallel** and version **0.10.0** in the same manager.
 
 | Profile | Per-group ceiling, including the caller | Friction rows |
 | --- | --- | --- |

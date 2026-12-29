@@ -11,11 +11,12 @@ from filelock import FileLock, Timeout
 
 
 MODULE = "PhysicsPerformance.dll"
-RUNTIME_VERSION = "0.11.0"
+RUNTIME_VERSION = "0.12.0"
 PAYLOAD = Path(__file__).resolve().parent / "runtime" / MODULE
 # Identify a previous release for status only. The install record is still
 # required before replacing or removing any existing DLL.
 PREVIOUS_RUNTIMES = {
+    "750f56059bf048195fefbaa90faeeb05f1a93e2ad956d73e83b7ce6c3083e2ab": "0.11.0",
     "c90e2bbf3a29d2710949a3686449e2870eea9e16d220c512f5d4274784085148": "0.10.0",
     "c5d825e06ba9e5468a7d239e1a47d0087cc74c7139b4cecd6350afd9d473daea": "0.9.0",
     "0f4cb35593dbd5aa63f72b28a834b4b3d70294d81a83117661ce4ca8c0e7be61": "0.8.0",
@@ -36,6 +37,11 @@ REGIONS = (
     (0xca2620, 0x47f, "752f3f2a5876e452401169d745f185223b0ecab176d4c56654651f6aca882936"),
     (0xcaecb0, 0x163, "cd0a125205a2fad1dc14d0bda8a0f84228251606079797e5c6be5cdf44718e15"),
     (0xcdc480, 0x2f8, "9dc1621c64f1813a769110bc871da681af759894e442a8c79bb7026ef2867257"),
+    (0xca4290, 0x5a2, "a9e9bd7db07151bbda2b0bdd1e6f507e35f5169904a8cb95b7f598dc10cd58da"),
+    (0x967c80, 0x96, "42d5be93f6176e7b28845f07f59a918eab25e2873e5790b60b833d65bb06f980"),
+    (0xca5e60, 0x42, "38094e7c7a099d3924115a85dcdb019c8279d684a31e4b2395a9c74bd7e6dfb0"),
+    (0xca4fe0, 0x435, "a93878855a7c98582fa80bfa5816cf6a63717d9bfeddbd0e0df5cef8aa488bd4"),
+    (0xca7870, 0x1704, "5ff4f5b45d00380a248f36941cbad9aff8089ec250932ba76c1beb892354527d"),
     (0xca1610, 0x27, "b2bf3cf46a789252b02ae29bc88241f0153e0fbf0b3c019b5c1a4b35fc867bfe"),
     (0xcaad60, 0x7b, "c3d36ed77f982ddc1efb0356c82a2022d00ce9d0c2f6a5267686b5b94e0e1c33"),
     (0x7ab410, 0x3fb, "5590af382cf0810006bf975d5bd73eced3bb417957fde3b5afec76bf25da5414"),

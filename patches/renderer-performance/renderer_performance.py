@@ -13,6 +13,7 @@ from filelock import FileLock, Timeout
 MODULE = "RendererPerformance.dll"
 LOADER_HASH = "ed379e2fe4063a2e183a6240534e684e0fa942cba061783c77be8599f5b03e64"
 REGIONS = (
+    (0x7218c0, 0x166, "f6210fbf9349252a3b23209c524192c60527da87c371571e81d59c072ea1c33e"),
     (0x6db5b0, 0x6b, "7b0440edfa412418a8d2e5ad9ade81f8efb3f4d2c0962d33c3922e443243dcae"),
     (0x6ddb80, 0x1b6, "b76f86ea3e0910e07d17a9013974a63b167d90c342bdcd08fcd68a11794e5409"),
     (0x8b7ba0, 0x29e, "9e0ebc0197241ac422d140345cad698142762acea8160bf0954fc68ddb308a2a"),

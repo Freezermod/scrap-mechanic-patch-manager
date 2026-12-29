@@ -167,17 +167,71 @@ class PatchBrowserTests(unittest.TestCase):
         bullet.update(enabled=True, version="0.9.0", profile="baseline")
         with patch.object(window, "run") as run:
             window.reduced_passes.setChecked(True)
-            for minor in (9, 8, 7, 6, 1, 9):
+            for minor in (11, 10, 9, 8, 7, 6, 1, 11):
                 bullet.update(runtime_version=f"0.{minor}.0")
                 window.render()
-                for key, required in (("auto", 8), ("momentum", 7), ("parallel", 6),
+                for key, required in (("native", 11), ("dynamic", 11), ("parallel4", 11),
+                                      ("parallel6", 11), ("parallel8", 11),
+                                      ("auto", 8), ("momentum", 7), ("parallel", 6),
                                       ("combined", 2), ("all", 2), ("baseline", 1)):
                     item = profile.model().item(profile.findData(key))
                     self.assertIsNotNone(item, key)
                     self.assertEqual(item.isEnabled(), minor >= required, key)
+                    if required == 11:
+                        self.assertEqual(profile.view().isRowHidden(profile.findData(key)), minor < 11)
             run.assert_not_called()
             profile.setCurrentIndex(profile.findData("auto"))
             run.assert_called_once_with("profile", BULLET_EXPERIMENTS, key="auto")
+
+    def test_pool_choices_and_downgrade(self):
+        self.load_status()
+        window = self.window
+        box = window.bullet_profile
+        bullet = window.results[BULLET_EXPERIMENTS]
+        # The active binary determines available choices, even if the catalog is older.
+        bullet.update(enabled=True, version="0.10.0", runtime_version="0.11.0", profile="parallel")
+        with patch.object(window, "run") as run:
+            window.render()
+            for key, hint in (("native", "Collisions"), ("dynamic", "shares workers"),
+                              ("parallel4", "4 threads"), ("parallel6", "6 threads"), ("parallel8", "8 threads")):
+                index = box.findData(key)
+                self.assertGreaterEqual(index, 1)
+                self.assertFalse(box.view().isRowHidden(index))
+                self.assertTrue(box.model().item(index).isEnabled())
+                box.setCurrentIndex(index)
+                run.assert_called_once_with("profile", BULLET_EXPERIMENTS, key=key)
+                run.reset_mock()
+                bullet.update(profile=key)
+                window.render()
+                self.assertIn(hint, window.bullet_quality.text())
+            bullet.update(version="0.11.0", runtime_version="0.10.0", profile="parallel")
+            window.render()
+            self.assertEqual(box.currentData(), "parallel")
+            self.assertTrue(box.view().isRowHidden(box.findData("parallel8")))
+            run.assert_not_called()
+
+    def test_collision_hint_follows_installed_modules(self):
+        self.load_status()
+        window = self.window
+        bullet = window.results[BULLET_EXPERIMENTS]
+        bullet.update(enabled=True, runtime_version="0.13.0", profile="native")
+        with patch.object(window, "run") as run:
+            for state, hint in (
+                ({"enabled": True, "runtime_version": "0.10.0"}, "on and compatible"),
+                ({"enabled": True, "runtime_version": "0.11.0"}, "on and compatible"),
+                ({"enabled": True, "runtime_version": "0.12.0"}, "on and compatible"),
+                ({"enabled": True, "runtime_version": "0.6.0"}, "verified with versions"),
+                ({"enabled": False}, "Collisions is off"),
+                ({"error": "Unavailable"}, "Compatible with Collisions 0.9 through 0.12"),
+            ):
+                window.results["physics-performance"] = state
+                window.refresh_profiles()
+                self.assertIn(hint, window.bullet_quality.text())
+                self.assertEqual(window.bullet_profile.currentData(), "native")
+            bullet.update(profile="dynamic")
+            window.refresh_profiles()
+            self.assertIn("optimized row", window.bullet_quality.text())
+            run.assert_not_called()
 
     def test_native_pass_count_follows_profile_and_active_runtime(self):
         self.load_status()
@@ -187,7 +241,7 @@ class PatchBrowserTests(unittest.TestCase):
         self.assertEqual(box.itemData(0), "parallel")
         self.assertFalse(window.bullet_quality.isVisible())
         with patch.object(window, "run") as run:
-            bullet.update(enabled=True, version="0.9.0", runtime_version="0.9.0")
+            bullet.update(enabled=True, version="0.11.0", runtime_version="0.11.0")
             for index in range(box.count()):
                 key = box.itemData(index)
                 bullet.update(profile=key)
@@ -196,7 +250,8 @@ class PatchBrowserTests(unittest.TestCase):
                 self.assertTrue(window.bullet_quality.isVisible())
                 hint = window.bullet_quality.text()
                 self.assertIn(hint, box.model().item(index).toolTip())
-                if key in ("parallel", "auto", "traction"):
+                if key in ("parallel", "auto", "traction", "native", "dynamic",
+                           "parallel4", "parallel6", "parallel8"):
                     self.assertIn("Simple 1–8", hint)
                     self.assertIn("native", hint)
                     self.assertNotIn("210", box.currentText() + hint)

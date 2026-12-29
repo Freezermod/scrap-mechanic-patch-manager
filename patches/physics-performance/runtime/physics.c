@@ -32,6 +32,7 @@ BLOCK(contact);
 BLOCK(point_a);
 BLOCK(point_b);
 BLOCK(broadphase);
+BLOCK(sweep);
 
 typedef struct {
     DWORD rva, size, fingerprint;
@@ -55,7 +56,12 @@ static const Region regions[] = {
     {0xcee880, 0x104, 0x7e7038b6},
     {0xcad1b0, 0x435, 0xa3d01d1d},
     {0x89ed77, 0x668, 0x1c9b557e},
+    {0xca4e90, 0x5a2, 0x8055ec1d},
     {0xca2210, 0x27, 0x08d5d094},
+    {0x968880, 0x96, 0x6c49d7df},
+    {0xca6a60, 0x42, 0xc143d319},
+    {0xca5be0, 0x435, 0xff8e8875},
+    {0xca8470, 0x1704, 0xaefa6af7},
     {0xa5b7d0, 0x2867, 0xdc36009a},
     {0xcf20d0, 0x12c, 0x8e170e09},
     {0xcf4510, 0x110, 0x4ff28747},
@@ -100,6 +106,7 @@ static const Edit edits[] = {
     EDIT(contact, 0xcee8d1, 0xae),
     EDIT(point_a, 0x89ee24, 0xad),
     EDIT(point_b, 0x89ef28, 0xad),
+    EDIT(sweep, 0xca5070, 0x1bc),
     EDIT(broadphase, 0xcad3aa, 0x1d8),
 };
 
@@ -148,6 +155,11 @@ static void install(BYTE *game)
     const IMAGE_NT_HEADERS64 *nt = (const IMAGE_NT_HEADERS64 *)(game + dos->e_lfanew);
     if (nt->FileHeader.TimeDateStamp != 0x675841f5 ||
         nt->OptionalHeader.SizeOfImage < 0x13e9000) return;
+
+    // The convex self test depends on both callbacks using the original
+    // result handling. A different vtable target invalidates that assumption.
+    if (*(BYTE **)(game + 0xfcb868) != game + 0x968880 ||
+        *(BYTE **)(game + 0xf28e08) != game + 0xca6a60) return;
 
     // Validate every enclosing routine before changing any pages. The installer
     // additionally checks the SHA-256 of each region on disk.

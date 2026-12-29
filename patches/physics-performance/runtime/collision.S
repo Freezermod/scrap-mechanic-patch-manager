@@ -942,3 +942,110 @@ point_b_code:
     .org point_b_code+0xad, 0x90
 .Lpoint_b:
 point_b_end:
+
+/* Compound convex sweeps. Keep Bullet's two subtractions separate, use
+ * the caller's signs, and preserve the operand order for unordered values.
+ * No cross-tick state. XYZ inputs may end immediately after the third float. */
+.macro sweep_xyz dst, tmp, ptr
+    movq \dst, [\ptr]
+    movss \tmp, [\ptr+8]
+    movlhps \dst, \tmp
+.endm
+.global sweep_code, sweep_end
+sweep_code:
+.Lsweep:
+    mov rax, [rsp+0x160]
+    mov rdx, [rsp+0x158]
+    mov r10, [rsp+0x148]
+    mov r11, [rsp+0x140]
+    sweep_xyz xmm2, xmm0, rax
+    sweep_xyz xmm3, xmm0, rdx
+    sweep_xyz xmm4, xmm0, r11
+    sweep_xyz xmm5, xmm0, r10
+    pslld xmm5, 31
+    psrad xmm5, 31
+    mov r8, [rdi]
+.Lsweep_pop:
+    dec r15
+    dec r12d
+    mov r13, [r8+r15*8]
+    sweep_xyz xmm6, xmm7, rsi
+    sweep_xyz xmm0, xmm1, r13
+    movq xmm1, [r13+16]
+    movss xmm7, [r13+24]
+    movlhps xmm1, xmm7
+    subps xmm0, xmm2
+    subps xmm1, xmm3
+    subps xmm0, xmm6
+    subps xmm1, xmm6
+    mulps xmm0, xmm4
+    mulps xmm1, xmm4
+    movaps xmm7, xmm0
+    xorps xmm7, xmm1
+    andps xmm7, xmm5
+    xorps xmm0, xmm7
+    xorps xmm1, xmm7
+    /* near xyz in xmm0, far xyz in xmm1 */
+    pshufd xmm6, xmm0, 0x55
+    pshufd xmm7, xmm1, 0x55
+    comiss xmm0, xmm7
+    ja .Lsweep_miss
+    comiss xmm6, xmm1
+    ja .Lsweep_miss
+    maxss xmm6, xmm0
+    minss xmm7, xmm1
+    movhlps xmm0, xmm0
+    movhlps xmm1, xmm1
+    comiss xmm6, xmm1
+    ja .Lsweep_miss
+    comiss xmm0, xmm7
+    ja .Lsweep_miss
+    maxss xmm0, xmm6
+    minss xmm1, xmm7
+    xorps xmm6, xmm6
+    comiss xmm0, xmm8
+    jae .Lsweep_miss
+    comiss xmm1, xmm6
+    jbe .Lsweep_miss
+    cmp QWORD PTR [r13+0x30], 0
+    je .Lsweep_child
+    /* Reuse the query vectors only until stack growth or a callback.
+     * Both paths return to the original loop entry and reload everything. */
+    cmp r12d, r14d
+    jg .Lsweep_branch
+    movups xmm0, [r13+0x28]
+    movups [r8+r15*8], xmm0
+    add r15, 2
+    add r12d, 2
+    jmp .Lsweep_pop
+
+.Lsweep_child:
+    /* Only a direct convex child has an empty shape-info field which
+     * the compound callback fills with this exact child index. Nested
+     * compounds and triangle hits must keep their own shape information. */
+    mov rcx, [rbx+0x38]
+    lea rdx, [rip+.Lsweep+(0xfcb858-0xca5070)]
+    cmp [rcx], rdx
+    jne .Lsweep_leaf
+    mov rax, [rbx]
+    mov rdx, [rax+0x10]
+    cmp [rcx+0x70], rdx
+    jne .Lsweep_leaf
+    movsxd rdx, DWORD PTR [r13+0x28]
+    cmp [rcx+0x78], edx
+    jne .Lsweep_leaf
+    mov rax, [rbx+0x28]
+    mov rax, [rax+0x30]
+    imul rdx, rdx, 0x60
+    mov rcx, [rax+rdx+0x40]
+    cmp DWORD PTR [rcx+8], 20
+    jb .Lsweep_miss
+.Lsweep_leaf:
+    jmp .Lsweep+(0xca536e-0xca5070)
+.Lsweep_miss:
+    test r15, r15
+    jnz .Lsweep_pop
+    jmp .Lsweep+(0xca53c8-0xca5070)
+    .org sweep_code+0x1bc, 0x90
+.Lsweep_branch:
+sweep_end:

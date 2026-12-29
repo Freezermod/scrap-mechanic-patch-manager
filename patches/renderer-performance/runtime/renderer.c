@@ -4,6 +4,7 @@
 #include <string.h>
 #include <cpuid.h>
 
+extern const BYTE standalone_code[], standalone_end[];
 extern const BYTE sphere_code[], sphere_end[], mesh_code[], mesh_end[];
 extern const BYTE box_code[], box_end[], tail_code[], tail_end[];
 
@@ -14,6 +15,7 @@ typedef struct {
 } Region;
 
 static const Region regions[] = {
+    {0x7224c0, 0x166, 0x8a106d47, 0x5f, 0xc9, standalone_code, standalone_end},
     {0x6dc1b0, 0x6b, 0x7a6f96d9, 0, 0x6b, sphere_code, sphere_end},
     {0x6de780, 0x1b6, 0xc0d2a91d, 0xa6, 0x52, mesh_code, mesh_end},
     {0x8b87a0, 0x29e, 0x693c6660, 0xe6, 0x173, box_code, box_end},

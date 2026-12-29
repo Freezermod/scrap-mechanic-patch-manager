@@ -39,6 +39,14 @@ with tempfile.TemporaryDirectory() as folder:
         exe.seek(slot - 0xe00)  # .rdata
         assert struct.unpack("<Q", exe.read(8))[0] == 0x140000000 + target
         assert any(base <= target < base + length for base, (length, _) in fingerprints.items())
+        # Direct convex hits get the compound child index before the
+        # sensor callback can reject the sensor's own shape.
+        callbacks = re.findall(r"\*\(BYTE \*\*\)\(game \+ (0x\w+)\) != game \+ (0x\w+)", source)
+        assert len(callbacks) == 2
+        for address, target in callbacks:
+            exe.seek(int(address, 16) - 0xe00)
+            assert struct.unpack("<Q", exe.read(8))[0] == 0x140000000 + int(target, 16)
+            assert int(target, 16) in fingerprints
         # compare.S relocates RIP-relative constants from .rdata into
         # the harness. Check the original values at each load site.
         for displacement, expected in (
@@ -119,7 +127,16 @@ with tempfile.TemporaryDirectory() as folder:
                                     (0x16a, 0xca0b70), (0x1b8, 0xca0b80)):
                     assert routine[pos] == 0xe8
                     assert base + pos + 5 + struct.unpack_from("<i", routine, pos+1)[0] == target
-            if base in (0xcee2a0, 0xcee880, 0xca2ee0, 0xcad1b0):
+            if base == 0xca4e90:
+                # sweep.S supplies the cookie, allocation helpers and callback.
+                assert length == 0x5a2
+                assert base + 0x1d + struct.unpack_from("<i", routine, 0x19)[0] == 0x11b06c0
+                for pos, target in ((0x9b, 0xca0b70), (0xd3, 0xca0b80), (0x160, 0xd42814),
+                                    (0x3d1, 0xca0b70), (0x411, 0xca0b80), (0x482, 0xd42814),
+                                    (0x533, 0xca5be0), (0x592, 0xd3f340)):
+                    assert routine[pos] == 0xe8
+                    assert base + pos + 5 + struct.unpack_from("<i", routine, pos+1)[0] == target
+            if base in (0xcee2a0, 0xcee880, 0xca2ee0, 0xcad1b0, 0xca4e90):
                 (tmp / f"old_{base:x}.bin").write_bytes(routine)
                 (tmp / f"new_{base:x}.bin").write_bytes(patched)
 
@@ -128,6 +145,9 @@ with tempfile.TemporaryDirectory() as folder:
     run("gcc", "-O2", "-Wall", "-Wextra", "-Werror", tests / "broadphase.c",
         tests / "broadphase.S", "-o", "broadphase")
     run("./broadphase")
+    run("gcc", "-O2", "-Wall", "-Wextra", "-Werror", tests / "sweep.c",
+        tests / "sweep.S", "-o", "sweep", "-lm")
+    run("./sweep")
     run("gcc", "-O2", "-Wall", "-Wextra", "-Werror", tests / "point.c", tests / "point.S",
         "-o", "point")
     run("./point")

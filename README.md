@@ -4,7 +4,7 @@ The Linux x86-64 AppImage bundles Patch Manager, two local MCP servers and optio
 
 Starting with 1.4.0, the AppImage checks for stable manager releases at launch. Choose **Update and restart** to install a verified update at the same path and keep a backup. Older versions need a [one-time manual upgrade](Patch-Manager/README.md#updating-the-appimage).
 
-Patch Manager 1.9.0 groups **Solver**, **Collisions**, **Water** and **Lift** under [Physics](Patch-Manager/README.md#physics). Each module has its own version history. For a first train test, try Bullet Experiments 0.10.0 with Parallel on a copy of your world. Multiplayer validation is pending.
+Patch Manager 1.10.0 adds **Native Parallel**, **Dynamic** and fixed thread limits under [Physics → Solver](Patch-Manager/README.md#physics). It also shows available updates from the included catalog at startup. Close the game and update each patch separately. For a train test, try Bullet Experiments 0.13.0 with Dynamic, Physics Performance 0.12.0 under **Collisions** and Simple 6 in game. Use a copy of your world. Multiplayer validation is pending.
 
 Patch Manager 1.5.0 includes [World Studio](patches/world-builder-mcp/STUDIO.md). Enable World Builder MCP and click **Open World Studio** to preview live edits, import tiles and export native worlds.
 

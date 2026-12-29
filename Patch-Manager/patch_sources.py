@@ -46,10 +46,11 @@ LOCAL_VERSIONS = {"world-builder-mcp": "0.4.0", "noclip": "1.3.0"}
 if (PROJECT / "patches/bullet-experiments/runtime/BulletExperiments.dll").is_file():
     BUNDLED["bullet-experiments"] = (
         "Bullet Experiments",
-        "Parallel, Auto and Traction support Simple 1–8 on 0.7.3.776. Test on a copy. Requires SM-DLL-Injector 1.8.",
+        "Parallel, Native Parallel and Dynamic support Simple 1–8 on 0.7.3.776. "
+        "Test on a copy. Requires SM-DLL-Injector 1.8.",
         ("game",), "bullet_experiments.py",
     )
-    LOCAL_VERSIONS["bullet-experiments"] = "0.10.0"
+    LOCAL_VERSIONS["bullet-experiments"] = "0.13.0"
 if (PROJECT / "patches/lift-performance/runtime/LiftPerformance.dll").is_file():
     BUNDLED["lift-performance"] = (
         "Lift Performance (preview)",
@@ -233,15 +234,41 @@ def save_json(path, value):
 PREVIEW_PATCHES = ("bullet-experiments", "physics-performance", "renderer-performance", "water-performance", "lift-performance")
 
 
+def official_source(patch, source):
+    path = f"updates/{patch}.json"
+    return source in (urljoin(OFFICIAL, path), f"github://{REPOSITORY}/main/{path}")
+
+
+def preview_path(source):
+    patch = PurePosixPath(urlsplit(source).path).stem
+    if patch in PREVIEW_PATCHES and official_source(patch, source):
+        path = PROJECT / "previews" / f"{patch}.json"
+        if path.is_file():
+            return path
+    return None
+
+
+def local_release(patch, entry):
+    """Look up the official release known at startup without contacting a server."""
+    source = entry["source"]
+    if not official_source(patch, source):
+        return None
+    path = preview_path(source) or PROJECT / "updates" / f"{patch}.json"
+    try:
+        manifest = Manifest.parse(local_json(path), source)
+    except (OSError, ValueError):
+        # An optional update hint must not hide the installed state or make
+        # a completed rollback look unsuccessful. Explicit checks report errors.
+        return None
+    if manifest.id != patch or manifest.paths != tuple(entry["paths"]):
+        return None
+    return manifest
+
+
 def read_document(source):
-    # Restrict preview manifests to official URLs. Preserve user overrides.
-    for patch in PREVIEW_PATCHES:
-        path = f"updates/{patch}.json"
-        if source in (urljoin(OFFICIAL, path), f"github://{REPOSITORY}/main/{path}"):
-            preview = PROJECT / "previews" / f"{patch}.json"
-            if preview.is_file():
-                return local_json(preview)
-            break
+    preview = preview_path(source)
+    if preview:
+        return local_json(preview)
     return json.loads(fetch(source, 128 * 1024))
 
 

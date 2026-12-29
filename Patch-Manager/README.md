@@ -14,10 +14,12 @@ Close Scrap Mechanic before changing patches. Slim Connect Tool verifies the bui
 
 ## Physics
 
-Close Scrap Mechanic and choose **Check updates**. Patch Manager 1.9.0 groups four optional modules under **Physics**. Open each tab to download, update or enable it separately. The version picker reads published versions from the network. You can switch back without downgrading the manager. Check the profile after a downgrade, as earlier versions support fewer profiles.
+Close Scrap Mechanic and open **Physics**. Each of the four tabs has its own version, update button and enable switch. When a newer version is already listed locally, the update button appears on startup. Use **Check updates** to check online sources. You can switch back without downgrading the manager. Check the profile after a downgrade, as earlier versions support fewer profiles.
 
-- **Solver** controls [Bullet Experiments](../patches/bullet-experiments/README.md). Try **Parallel** on Simple 6 for trains. Choose the quality in the game. Parallel, Auto and Traction support Simple 1–8. Smart and Advanced use the game solver.
-- **Collisions** controls [Physics Performance](../patches/physics-performance/README.md) and its grouping of independent mechanisms.
+For local testing, the desktop shortcut runs this checkout. Place the same private manifests and SHA-256 named ZIPs used by `build_appimage.py --previews` in the repository's ignored `previews/` directory to use them in the desktop app too. Each preview replaces the matching official version list until you remove its manifest. Custom sources are unchanged. Public AppImage builds only include previews when explicitly requested.
+
+- **Solver** controls [Bullet Experiments](../patches/bullet-experiments/README.md). With 0.13.0, try **Dynamic** on Simple 6 for trains. **Native Parallel** retains all solver rows. Use **Parallel 4/6/8** for fixed per-group ceilings. Choose Simple 1–8 in game. **Parallel** remains the default for new installations. Smart and Advanced use the game solver.
+- **Collisions** controls [Physics Performance](../patches/physics-performance/README.md) including group scheduling and faster sensor scans in 0.12.0. Choose 0.11.0 to compare sensor behavior with the earlier traversal.
 - **Water** controls [Water Performance](../patches/water-performance/README.md).
 - **Lift** controls [Lift Performance](../patches/lift-performance/README.md) for placement and hologram checks. It requires the original Lift.lua.
 

@@ -34,7 +34,7 @@ from manager_update import VERSION, identity, report_ready, running_image
 from patch_manager import POPUP_MODES, QUIET_POPUPS
 from patch_manager import BULLET_EXPERIMENTS, BULLET_PROFILES, MCP, NOCLIP, WORLD_MCP
 from patch_manager_config import APP_ID, Settings, config_path
-from patch_sources import catalog, subscriptions
+from patch_sources import catalog, subscriptions, version_key
 
 
 MANAGER = Path(__file__).with_name("patch_manager.py").resolve()
@@ -51,21 +51,38 @@ PHYSICS_TABS = {
     "water-performance": "Water",
     "lift-performance": "Lift",
 }
-MULTI_QUALITY_PROFILES = ("parallel", "auto", "traction")
+POOL_PROFILES = ("native", "dynamic", "parallel4", "parallel6", "parallel8")
+MULTI_QUALITY_PROFILES = ("parallel", "auto", "traction", *POOL_PROFILES)
 FULL_PASS_PROFILES = (*MULTI_QUALITY_PROFILES, "callbacks", "baseline")
 BULLET_MINIMUM_MINOR = {
     "combined": 2, "all": 2, "performance": 3, "continuous": 4, "sprint": 4,
     "adaptive": 4, "turbo": 4, "traction": 5, "parallel": 6, "express": 6,
     "momentum": 7, "momentum120": 7, "auto": 8,
+    **dict.fromkeys(POOL_PROFILES, 11),
 }
-BULLET_RELEASES = {f"0.{minor}.0": minor for minor in range(1, 11)}
 
 
-def bullet_quality_hint(key, minor):
+def bullet_quality_hint(key, minor, collisions=None):
     if key == "baseline":
         return "Uses the original game solver."
+    if minor >= 11 and key in POOL_PROFILES:
+        if key == "native":
+            hint = "Simple 1–8 · All rows and native passes. "
+            if collisions is None:
+                return hint + "Compatible with Collisions 0.9 through 0.12. Turn it off to compare with the original calculations."
+            if not collisions.get("enabled"):
+                return hint + "Collisions is off. Uses the game's original row functions."
+            if collisions.get("runtime_version") in ("0.9.0", "0.10.0", "0.11.0", "0.12.0"):
+                return hint + "Collisions is on and compatible. Turn it off only to compare with the original calculations."
+            return hint + "Collisions is on. Compatibility verified with versions 0.9 through 0.12."
+        if key == "dynamic":
+            if minor >= 12:
+                return "Simple 1–8 · Keeps native passes, shares workers and uses optimized row calculations. Skips zero friction."
+            return "Simple 1–8 · Keeps native passes and shares workers as groups overlap. Skips zero friction."
+        return (f"Simple 1–8 · Up to {key[-1]} threads per group from a shared pool. "
+                "Keeps native passes and skips zero friction.")
     if minor >= 10 and key == "parallel":
-        return "Simple 1–8 · Native passes. Up to two groups can use two threads each."
+        return "Simple 1–8 · Keeps native passes. Up to two groups can use two threads each."
     if minor >= 9 and key in MULTI_QUALITY_PROFILES:
         return "Simple 1–8 · Keeps the native pass count for your in-game quality."
     if key in FULL_PASS_PROFILES:
@@ -755,7 +772,15 @@ class PatchManagerWindow(QWidget):
     def refresh_profiles(self):
         bullet = self.results.get(BULLET_EXPERIMENTS, {})
         current = bullet.get("profile", "baseline")
-        minor = BULLET_RELEASES.get(bullet.get("runtime_version"), 1)
+        collisions = self.results.get("physics-performance")
+        if collisions and ("enabled" not in collisions or collisions.get("error")):
+            collisions = None
+        try:
+            major, minor, _ = version_key(bullet.get("runtime_version"))
+            if major:
+                minor = max(BULLET_MINIMUM_MINOR.values())
+        except ValueError:
+            minor = 1
         box = self.bullet_profile
         blocked = box.blockSignals(True)
         try:
@@ -764,14 +789,16 @@ class PatchManagerWindow(QWidget):
             for index in range(box.count()):
                 key = box.itemData(index)
                 visible = key in FULL_PASS_PROFILES or key == current or self.reduced_passes.isChecked()
+                if key in POOL_PROFILES and minor < BULLET_MINIMUM_MINOR[key]:
+                    visible = False
                 box.view().setRowHidden(index, not visible)
                 item = box.model().item(index)
                 minimum = BULLET_MINIMUM_MINOR.get(key, 1)
                 item.setEnabled(visible and minor >= minimum)
-                item.setToolTip(f"{bullet_quality_hint(key, minor)} Test on a copy. Multiplayer is unverified."
+                item.setToolTip(f"{bullet_quality_hint(key, minor, collisions)} Test on a copy. Multiplayer is unverified."
                                 if minor >= minimum else f"Requires Bullet Experiments 0.{minimum}.0 or later.")
             box.setCurrentIndex(box.findData(current))
-            self.bullet_quality.setText(bullet_quality_hint(current, minor))
+            self.bullet_quality.setText(bullet_quality_hint(current, minor, collisions))
             self.bullet_quality.setVisible(bool(bullet.get("enabled")))
             box.setToolTip(f"Next game launch — {box.currentText()}\nPhysics quality is set in the game.\nSmart and Advanced use the game solver.")
         finally:

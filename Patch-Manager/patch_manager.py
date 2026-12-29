@@ -11,7 +11,7 @@ import zipfile
 from patch_manager_config import Settings, config_path
 from patch_sources import (
     BUNDLED, BUNDLED_VERSION, LOCAL_VERSIONS, Manifest, add_source, bundled_path, cache_package, catalog, install_record,
-    installed_package, local_json, package_path, pause_catalog, published_versions, read_manifest,
+    installed_package, local_json, local_release, package_path, pause_catalog, published_versions, read_manifest,
     refresh_catalogs, save_json, version_key,
 )
 
@@ -26,6 +26,11 @@ BULLET_EXPERIMENTS = "bullet-experiments"
 VERSIONED_RUNTIMES = (BULLET_EXPERIMENTS, QUIET_POPUPS, "water-performance", "lift-performance")
 BULLET_PROFILES = {
     "parallel": "Parallel (two threads per group)",
+    "native": "Native Parallel (all rows)",
+    "dynamic": "Dynamic (shared thread pool)",
+    "parallel4": "Parallel 4 (up to 4 threads per group)",
+    "parallel6": "Parallel 6 (up to 6 threads per group)",
+    "parallel8": "Parallel 8 (up to 8 threads per group)",
     "auto": "Auto (Traction or Parallel)",
     "traction": "Traction (single thread, zero friction shortcut)",
     "momentum": "Momentum (150 passes, impulse prediction)",
@@ -239,7 +244,7 @@ def run_patch(patch, action, game, user_data, key=None, version=None, digest=Non
     user_data = user_data.expanduser().resolve() if user_data else None
     record = install_record(patch, game, user_data)
 
-    def run():
+    def run_action():
         state = local_json(record, {})
         current = state.get("current")
         if state.get("pending"):
@@ -279,6 +284,17 @@ def run_patch(patch, action, game, user_data, key=None, version=None, digest=Non
                 raise ValueError("The source changed the patch ID or required install paths.")
             status["available_version"] = manifest.version
             status["update_available"] = installed is None or version_key(manifest.version) > version_key(installed)
+        return status
+
+    def run():
+        status = run_action()
+        # The GUI replaces a row with each action result, including a rollback.
+        # Keep staged builds, bundled upgrades and explicit online checks authoritative.
+        installed = status.get("version")
+        if installed and "enabled" in status and "available_version" not in status:
+            release = local_release(patch, entry)
+            if release and version_key(release.version) > version_key(installed):
+                status.update(available_version=release.version, update_available=True)
         return status
 
     if action in ("status", "check"):
@@ -354,9 +370,13 @@ def main():
     mode.add_argument("patch", choices=(QUIET_POPUPS,))
     mode.add_argument("key", choices=tuple(POPUP_MODES))
     profile = commands.add_parser("profile", description=(
-        "Bullet Experiments 0.9.0 and 0.10.0 support Simple 1–8 for Parallel, Auto and Traction. "
-        "They keep the native pass count for your in-game quality. "
-        "Older versions and other solver profiles target Simple 4 only. "
+        "Bullet Experiments supports Simple 1–8 for Parallel, Auto and Traction since 0.9.0. "
+        "Version 0.11.0 adds Native Parallel, Dynamic and Parallel 4/6/8 with the native pass count. "
+        "Native Parallel keeps all rows and works with Collisions 0.9 through 0.12. "
+        "Turn Collisions off to compare against the original row functions. "
+        "Dynamic optimizes row calculations since 0.12.0 and pairs dot products in 0.13.0. "
+        "Thread limits depend on available CPUs and concurrent groups. "
+        "Older experiments target Simple 4 only. "
         "Changing profiles leaves the game quality setting unchanged."
     ))
     profile.add_argument("patch", choices=(BULLET_EXPERIMENTS,))

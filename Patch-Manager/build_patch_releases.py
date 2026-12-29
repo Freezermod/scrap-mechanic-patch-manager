@@ -27,7 +27,7 @@ OPTIONAL = {
     ),
     "physics-performance": (
         "Physics Performance (experimental)",
-        "Parallelizes physics setup in large worlds and speeds up compound collision checks. Requires SM-DLL-Injector 1.8 and game 0.7.3.776.",
+        "Speeds up sensor scans and compound collisions, and parallelizes physics setup. Requires SM-DLL-Injector 1.8 and game 0.7.3.776.",
         ("game",), "physics_performance.py",
     ),
     "multiplayer-sync": (

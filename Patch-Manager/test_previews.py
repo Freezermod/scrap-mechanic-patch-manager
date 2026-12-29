@@ -10,6 +10,7 @@ from urllib.parse import urljoin
 import zipfile
 
 import patch_sources as sources
+from patch_manager import run_patch
 
 
 class PreviewTests(unittest.TestCase):
@@ -53,6 +54,43 @@ class PreviewTests(unittest.TestCase):
         self.archive.write_bytes(b"edited")
         with self.assertRaisesRegex(ValueError, "SHA-256"):
             sources.cache_package(sources.read_manifest(self.source))
+
+    def test_installed_collisions_offline_update_and_rollback(self):
+        name = "physics-performance"
+        game = self.preview.parent / "game"
+        source = urljoin(sources.OFFICIAL, f"updates/{name}.json")
+        sources.save_json(sources.source_file(), {name: dict(source=source, paths=["game"])})
+        old = dict(self.manifest, id=name, version="0.10.0", sha256="1"*64)
+        latest = dict(self.manifest, id=name, version="0.11.0",
+                      history=[{key: old[key] for key in ("version", "archive", "sha256")}])
+        sources.save_json(self.preview.parent / "updates" / f"{name}.json", old)
+        sources.save_json(self.preview / f"{name}.json", latest)
+        sources.save_json(sources.install_record(name, game, None), {"current": old})
+        with patch.object(sources, "fetch", side_effect=AssertionError("Unexpected download")), \
+                patch("patch_manager.ensure_closed"), \
+                patch("patch_manager.apply_patch", side_effect=lambda *args: {"enabled": True}):
+            versions = run_patch(name, "versions", game, None)["versions"]
+            self.assertEqual([v["version"] for v in versions], ["0.11.0", "0.10.0"])
+            for action in ("status", "check", "enable"):
+                result = run_patch(name, action, game, None)
+                self.assertTrue(result["update_available"])
+                self.assertEqual(result["available_version"], "0.11.0")
+            updated = run_patch(name, "update", game, None)
+            self.assertEqual(updated["version"], "0.11.0")
+            self.assertFalse(updated.get("update_available"))
+            previous = run_patch(name, "rollback", game, None)
+            self.assertEqual(previous["version"], "0.10.0")
+            self.assertTrue(previous["update_available"])
+            self.assertEqual(previous["available_version"], "0.11.0")
+
+    def test_local_release_respects_source_and_install_paths(self):
+        key = "bullet-experiments"
+        entry = dict(source=self.source, paths=["game"])
+        self.assertIsNone(sources.local_release(key, dict(entry, source="https://example.org/demo.json")))
+        self.assertIsNone(sources.local_release(key, dict(entry, paths=["user_data"])))
+        (self.preview / f"{key}.json").unlink()
+        sources.save_json(self.preview.parent / "updates" / f"{key}.json", self.manifest)
+        self.assertEqual(sources.local_release(key, entry).version, self.manifest["version"])
 
     def test_custom_source(self):
         url = "https://example.org/bullet-experiments.json"

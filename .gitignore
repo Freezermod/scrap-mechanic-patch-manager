@@ -2,6 +2,7 @@ __pycache__/
 .venv/
 *.pyc
 /Patch-Manager/dist/
+/previews/
 /patches/noclip/runtime/NoclipLuaProxy.dll
 /patches/multiplayer-sync/runtime/MultiplayerSync.dll
 /patches/physics-performance/runtime/PhysicsPerformance.dll

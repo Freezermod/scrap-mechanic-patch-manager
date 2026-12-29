@@ -2,9 +2,15 @@
 
 This optional patch for Scrap Mechanic 0.7.3.776 accelerates CPU visibility checks used for camera and shadow rendering. It requires x86-64 with AVX2 and SM-DLL-Injector 1.8. Physics Performance is independent.
 
+## Version 0.4.0
+
+This optional CPU change also vectorizes the standalone six-plane box test used by individual submeshes. The game keeps its original register saves and restores. The replacement checks both coordinate products on each axis, preserves the order of additions, and returns the original visibility decision. The validated game uses masked floating-point exceptions. The test compares decisions, including unordered inputs, rather than exception flags.
+
+Run `python patches/renderer-performance/tests/compare.py "$GAME/Release/ScrapMechanic.exe" --standalone` after building to compare the actual DLL code with the game. The new path matched 400,000 generated cases across rounding and denormal settings, 768 boundary cases and 24,576 scene boxes. Four short solo runs with four trains and Dynamic produced 42.62, 42.66, 44.30 and 41.27 FPS in 0.3/0.4/0.4/0.3 order. Treat the small difference as provisional. Keep Renderer fixed when comparing physics profiles.
+
 ## Installation
 
-Close the game. Install the shared loader if needed. Networking Fix also provides it. In Patch Manager 1.9.0, search for Renderer Performance, then download or update it. To add the source manually in older versions, open **Patch sources → Add a patch**, paste this URL, then download and enable **Renderer Performance (experimental)**.
+Close the game. Install the shared loader if needed. Networking Fix also provides it. In Patch Manager 1.10.0, search for Renderer Performance, then download or update it. To add the source manually in older versions, open **Patch sources → Add a patch**, paste this URL, then download and enable **Renderer Performance (experimental)**.
 
 ```text
 https://raw.githubusercontent.com/Freezermod/scrap-mechanic-patch-manager/main/updates/renderer-performance.json
@@ -57,5 +63,5 @@ Use x86-64 Linux with AVX2, GCC, MinGW-w64, Python and filelock. Set `GAME` to t
 bash patches/renderer-performance/runtime/build.sh
 python patches/renderer-performance/tests/compare.py "$GAME/Release/ScrapMechanic.exe"
 python patches/renderer-performance/tests/installer.py "$GAME"
-python Patch-Manager/build_patch_releases.py --patch renderer-performance --version 0.3.0
+python Patch-Manager/build_patch_releases.py --patch renderer-performance --version 0.4.0
 ```

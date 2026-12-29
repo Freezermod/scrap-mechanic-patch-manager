@@ -137,3 +137,46 @@ tail_code:
     vzeroupper
     .org box_code + 0x1c4,0x90
 tail_end:
+
+/* At RVA 72251f the game has saved xmm6 through xmm14 and loaded
+ * the box coordinates. Leave the original prologue and epilogue intact.
+ * rcx points to six planes, rdx to six box coordinates. */
+.global standalone_code, standalone_end
+standalone_code:
+    vmovups ymm0,[rcx]
+    vmovups ymm1,[rcx+32]
+    vmovups ymm2,[rcx+64]
+    vunpcklps ymm5,ymm0,ymm1
+    vunpckhps ymm6,ymm0,ymm1
+    vunpcklps ymm7,ymm2,ymm2
+    vunpckhps ymm8,ymm2,ymm2
+    vshufps ymm11,ymm5,ymm7,0x44
+    vshufps ymm12,ymm5,ymm7,0xee
+    vshufps ymm13,ymm6,ymm8,0x44
+    vshufps ymm14,ymm6,ymm8,0xee
+    vxorps ymm3,ymm3,ymm3
+    vbroadcastss ymm0,[rdx]
+    vbroadcastss ymm1,[rdx+4]
+    vbroadcastss ymm2,[rdx+8]
+    vbroadcastss ymm4,[rdx+12]
+    vbroadcastss ymm5,[rdx+16]
+    vbroadcastss ymm6,[rdx+20]
+    vmulps ymm0,ymm0,ymm11
+    vmulps ymm1,ymm1,ymm12
+    vmulps ymm2,ymm2,ymm13
+    vmulps ymm4,ymm4,ymm11
+    vmulps ymm5,ymm5,ymm12
+    vmulps ymm6,ymm6,ymm13
+    ordered_max ymm2,ymm6,ymm7
+    ordered_max ymm1,ymm5,ymm8
+    ordered_max ymm0,ymm4,ymm9
+    vaddps ymm2,ymm2,ymm14
+    vaddps ymm2,ymm2,ymm1
+    vaddps ymm2,ymm2,ymm0
+    vcmpleps ymm5,ymm3,ymm2
+    vmovmskps eax,ymm5
+    cmp al,255
+    sete al
+    vzeroupper
+    .org standalone_code + 0xc9,0x90
+standalone_end:
