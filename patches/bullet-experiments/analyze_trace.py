@@ -1,4 +1,4 @@
-"""Summarize per-pass diagnostics from a Bullet Experiments 0.3.0 trace."""
+"""Summarize per-pass diagnostics from a Bullet Experiments 0.3 or 0.4 trace."""
 
 import argparse
 from collections import Counter
@@ -12,6 +12,7 @@ HEADER = Struct("<IIIIiIq")
 RECORD = Struct("<qq7If")
 COUNTERS = Struct("<qqq")
 DETAIL = Struct("<4I210f")
+CONTACT_STATS = Struct("<3I")
 LIMIT = 4096
 
 
@@ -21,9 +22,11 @@ def analyze(raw, bodies):
     version, width, capacity, _, count, profile, frequency = HEADER.unpack_from(raw)
     counters = HEADER.size + width * capacity
     details = counters + COUNTERS.size
+    stats = details + LIMIT * DETAIL.size
     if (version != 1 or width != RECORD.size or not 0 < count <= capacity or frequency <= 0
-            or len(raw) != details + LIMIT * DETAIL.size):
-        raise ValueError("Expected a complete 0.3.0 trace with per-pass diagnostics")
+            or len(raw) not in (stats, stats + LIMIT * CONTACT_STATS.size)):
+        raise ValueError("Expected a complete 0.3 or 0.4 trace with per-pass diagnostics")
+    visits = skipped = refreshed = eligible = 0
     rows, curves, budgets = [], [], Counter()
     for index in range(min(count, LIMIT)):
         record = RECORD.unpack_from(raw, HEADER.size + index * width)
@@ -31,6 +34,14 @@ def analyze(raw, bodies):
         if size != bodies or duration <= 0 or passes == 0:
             continue
         detail = DETAIL.unpack_from(raw, details + index * DETAIL.size)
+        if len(raw) > stats:
+            seen, omitted, rounds = CONTACT_STATS.unpack_from(raw, stats + CONTACT_STATS.size * index)
+            if omitted > seen:
+                raise ValueError("Invalid contact visit counters")
+            visits += seen
+            skipped += omitted
+            refreshed += rounds
+            eligible += seen > 0
         rows.append(detail[:4])
         curve = detail[4:4 + passes]
         if not all(map(math.isfinite, curve)):
@@ -44,6 +55,9 @@ def analyze(raw, bodies):
     print("Whole trace (contact skips, callback skips, warm starts)", COUNTERS.unpack_from(raw, counters))
     print("Group (budget, actual passes, mode, skips within first 210 passes)", dict(budgets))
     print("Median rows (contact, joint, friction, rolling)", tuple(map(median, zip(*rows))))
+    if visits:
+        print(f"Filtered {skipped}/{visits} contact pairs across passes ({100*skipped/visits:.2f}%), "
+              f"{refreshed} list rebuilds in {eligible} eligible groups")
     for index, values in enumerate(zip(*curves), 1):
         full = [x for x in values if math.copysign(1, x) > 0]
         if full and (index == 1 or index % 10 == 0):

@@ -38,7 +38,12 @@ class Profiles(unittest.TestCase):
                 runtime.configure(game, "profile", "combined")
                 with self.assertRaises(ValueError):
                     runtime.configure(game, "profile", "performance")
-                self.assertEqual(runtime.configure(game, "enable")["profile"], "combined")
+                with patch.object(runtime, "PREVIOUS_RUNTIMES", {known: "0.3.0"}):
+                    runtime.configure(game, "profile", "performance")
+                    for profile in set(runtime.PROFILES) - set(runtime.V3_PROFILES):
+                        with self.assertRaises(ValueError):
+                            runtime.configure(game, "profile", profile)
+                self.assertEqual(runtime.configure(game, "enable")["profile"], "performance")
                 with self.assertRaises(ValueError):
                     runtime.configure(game, "profile", "balanced")
                 for key in runtime.PROFILES:
@@ -59,6 +64,12 @@ class Profiles(unittest.TestCase):
             trace.analyze(raw, 277)
         self.assertIn("(180, 3, 256, 1): 1", out.getvalue())
         self.assertIn("median residual 3", out.getvalue())
+        stats = trace.CONTACT_STATS.pack(200, 50, 5) * trace.LIMIT
+        with redirect_stdout(io.StringIO()) as out:
+            trace.analyze(raw + stats, 277)
+        self.assertIn("50/200", out.getvalue())
+        with self.assertRaises(ValueError):
+            trace.analyze(raw + trace.CONTACT_STATS.pack(100, 101, 1) * trace.LIMIT, 277)
 
 
 if __name__ == "__main__":

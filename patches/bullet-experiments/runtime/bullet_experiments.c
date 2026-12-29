@@ -28,7 +28,7 @@ enum {
 };
 
 typedef enum {
-    BASELINE, CAP200, CAP190, CALLBACKS, CONTACT160, WARMSTART, COMBINED, ALL_EXPERIMENTS, PERFORMANCE = 9
+    BASELINE, CAP200, CAP190, CALLBACKS, CONTACT160, WARMSTART, COMBINED, ALL_EXPERIMENTS, PERFORMANCE = 9, ADAPTIVE, TURBO, SPRINT, CONTINUOUS
 } Profile;
 
 typedef struct {
@@ -57,6 +57,13 @@ typedef struct {
 } Detail;
 
 typedef struct {
+    uint32_t visits, omitted, refreshes;
+} ContactStats;
+
+typedef struct {
+    uint32_t *indices;
+    uint32_t size, kept, rounds;
+    ContactStats stats;
     Detail *detail;
     Record *record;
     Profile profile;
@@ -130,14 +137,14 @@ static BOOL callbacks_are_empty(void *solver, void **joints, int count)
 
 static BOOL uses_callbacks(Profile profile)
 {
-    return profile == CALLBACKS || profile == COMBINED || profile == ALL_EXPERIMENTS ||
-           profile == PERFORMANCE;
+    return profile == CALLBACKS || profile == CONTINUOUS || profile == COMBINED || profile == ALL_EXPERIMENTS ||
+           profile == PERFORMANCE || profile == ADAPTIVE || profile == TURBO || profile == SPRINT;
 }
 
 static BOOL uses_contact_schedule(Profile profile)
 {
     return profile == CONTACT160 || profile == COMBINED || profile == ALL_EXPERIMENTS ||
-           profile == PERFORMANCE;
+           profile == PERFORMANCE || profile == ADAPTIVE || profile == TURBO || profile == SPRINT;
 }
 
 static BOOL uses_warm_start(Profile profile)
@@ -148,7 +155,9 @@ static BOOL uses_warm_start(Profile profile)
 static uint32_t pass_budget(Profile profile, uint32_t original)
 {
     if (profile == CAP190 || profile == ALL_EXPERIMENTS) return 190;
-    if (profile == PERFORMANCE) return 150;
+    if (profile == PERFORMANCE || profile == ADAPTIVE) return 150;
+    if (profile == TURBO || profile == SPRINT) return 105;
+    if (profile == CONTINUOUS) return 90;
     if (profile == CAP200) return 200;
     return original;
 }
@@ -160,11 +169,55 @@ static BOOL skip_contacts(Profile profile, int iteration)
     if (middle < 0) return FALSE;
     if (profile == ALL_EXPERIMENTS) return middle < 150 && middle % 5 == 4;
     // Spread 40 omissions evenly, preserving both end windows and all joint passes.
-    if (profile == PERFORMANCE) {
+    if (profile == TURBO || profile == SPRINT)
+        return middle < 65 && (middle + 1) * 30 / 65 != middle * 30 / 65;
+    if (profile == PERFORMANCE || profile == ADAPTIVE) {
         const int span = (int)pass_budget(profile, 210) - 40;
         return middle < span && (middle + 1) * 40 / span != middle * 40 / span;
     }
     return middle < 170 && ((middle + 1) * 50 / 170 != middle * 50 / 170);
+}
+
+// Mode 256 in 0.7.3.776 uses independent index arrays. Each friction row
+// refers to the original normal row by index, so never move the rows themselves.
+static void prepare_indices(PassState *state, void *solver)
+{
+    const uint32_t n = word(solver, 0x2c);
+    if (n < 128 || n > 32768 || word(solver, 0x6c) != n || word(solver, 0x8c) ||
+        word(solver, 0xac) < n || word(solver, 0xec) < n) return;
+    const Byte *normal = pointer(solver, 0xb8), *friction = pointer(solver, 0xf8);
+    const Byte *rows = pointer(solver, 0x78);
+    if (!normal || !friction || !rows || !pointer(solver, 0x38)) return;
+    for (uint32_t i = 0; i < n; ++i) {
+        if (word(normal, 4*i) != i || word(friction, 4*i) != i ||
+            word(rows, 0xc0*i + 0xac) != i) return;
+    }
+    state->indices = HeapAlloc(GetProcessHeap(), 0, n * sizeof(uint32_t));
+    if (state->indices) state->size = n;
+}
+
+// Revisit all rows every sixth contact pass. Keep the first and last 20
+// iterations intact. Only omit pairs whose previous normal impulse is zero.
+static BOOL reduce_contacts(PassState *state, void *solver, int iteration)
+{
+    if (iteration == 0) prepare_indices(state, solver);
+    const uint32_t n = state->size;
+    if (!n || n != word(solver, 0x2c) || n != word(solver, 0x6c)) return FALSE;
+    state->stats.visits += n;
+    if (iteration < 20 || iteration >= (int)pass_budget(state->profile, 210) - 20) return FALSE;
+    if (state->rounds++ % 6 == 0) return FALSE;
+    if (state->rounds % 6 == 2) {
+        const Byte *rows = pointer(solver, 0x38);
+        uint32_t kept = 0;
+        for (uint32_t i = 0; i < n; ++i) {
+            if (word(rows, 0xc0*i + 0x70) & 0x7fffffff) state->indices[kept++] = i;
+        }
+        state->kept = kept;
+        ++state->stats.refreshes;
+    }
+    if (state->kept == n) return FALSE;
+    state->stats.omitted += n - state->kept;
+    return TRUE;
 }
 
 static float pass(void *solver, int iteration, void **bodies, int nb,
@@ -189,6 +242,18 @@ static float pass(void *solver, int iteration, void **bodies, int nb,
         }
         ++state->contact_passes_skipped;
     }
+    const BOOL compact = state && !verified_contact_schedule &&
+        (state->profile == ADAPTIVE || state->profile == TURBO) &&
+        reduce_contacts(state, solver, iteration);
+    Byte *normal = NULL, *friction = NULL;
+    if (compact) {
+        normal = pointer(solver, 0xb8);
+        friction = pointer(solver, 0xf8);
+        memcpy((Byte *)solver + 0xb8, &state->indices, sizeof(void *));
+        memcpy((Byte *)solver + 0xf8, &state->indices, sizeof(void *));
+        put_word(solver, 0x2c, state->kept);
+        put_word(solver, 0x6c, state->kept);
+    }
     int legacy_count = nj;
     if (state && state->callbacks_ready && iteration > 0 && nj > 0) {
         legacy_count = 0;
@@ -196,6 +261,13 @@ static float pass(void *solver, int iteration, void **bodies, int nb,
     }
     float residual = original_pass(solver, iteration, bodies, nb, manifolds, nm,
                                     joints, legacy_count, info, debug);
+    if (compact) {
+        memcpy((Byte *)solver + 0xb8, &normal, sizeof(void *));
+        memcpy((Byte *)solver + 0xf8, &friction, sizeof(void *));
+        put_word(solver, 0x2c, state->size);
+        put_word(solver, 0x6c, state->size);
+        if (residual == 0.0f) residual = 1.0f;
+    }
     if (state && state->detail && (unsigned)iteration < PASSES)
         state->detail->residual[iteration] = verified_contact_schedule ? -residual : residual;
     if (verified_contact_schedule) {
@@ -251,6 +323,11 @@ static float experiment(void *solver, void **bodies, int nb, void **manifolds, i
     const float result = original_solve(solver, bodies, nb, manifolds, nm, joints, nj,
                                         info, debug, dispatcher);
     active = previous;
+    if (state.indices) HeapFree(GetProcessHeap(), 0, state.indices);
+    if (state.detail) {
+        ContactStats *stats = (ContactStats *)((Detail *)(trace + 1) + DETAIL_LIMIT);
+        stats[record - trace->records] = state.stats;
+    }
     if (record) record->duration = counter() - record->started;
     if (trace) {
         if (state.contact_passes_skipped) {
@@ -276,7 +353,7 @@ static Trace *open_trace(void)
     HANDLE file = CreateFileW(L"bullet-experiments.bin", GENERIC_READ | GENERIC_WRITE,
         FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (file == INVALID_HANDLE_VALUE) return NULL;
-    HANDLE mapping = CreateFileMappingW(file, NULL, PAGE_READWRITE, 0, sizeof(Trace) + DETAIL_LIMIT * sizeof(Detail), NULL);
+    HANDLE mapping = CreateFileMappingW(file, NULL, PAGE_READWRITE, 0, sizeof(Trace) + DETAIL_LIMIT * (sizeof(Detail) + sizeof(ContactStats)), NULL);
     CloseHandle(file);
     if (!mapping) return NULL;
     Trace *data = MapViewOfFile(mapping, FILE_MAP_WRITE, 0, 0, 0);
@@ -308,6 +385,10 @@ static Profile parse_profile(const wchar_t *text)
     if (wcscmp(text, L"callbacks") == 0) return CALLBACKS;
     if (wcscmp(text, L"contact160") == 0) return CONTACT160;
     if (wcscmp(text, L"warmstart") == 0) return WARMSTART;
+    if (wcscmp(text, L"sprint") == 0) return SPRINT;
+    if (wcscmp(text, L"continuous") == 0) return CONTINUOUS;
+    if (wcscmp(text, L"adaptive") == 0) return ADAPTIVE;
+    if (wcscmp(text, L"turbo") == 0) return TURBO;
     if (wcscmp(text, L"performance") == 0) return PERFORMANCE;
     if (wcscmp(text, L"combined") == 0) return COMBINED;
     if (wcscmp(text, L"all") == 0) return ALL_EXPERIMENTS;
