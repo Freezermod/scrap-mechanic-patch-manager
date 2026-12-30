@@ -51,6 +51,13 @@ if (PROJECT / "patches/bullet-experiments/runtime/BulletExperiments.dll").is_fil
         ("game",), "bullet_experiments.py",
     )
     LOCAL_VERSIONS["bullet-experiments"] = "0.13.0"
+if (PROJECT / "patches/blueprint-refresh/runtime/BlueprintRefresh.dll").is_file():
+    BUNDLED["blueprint-refresh"] = (
+        "Blueprint Refresh",
+        "Show new local blueprints while the lift browser is open. Requires SM-DLL-Injector 1.8 and game 0.7.3.776.",
+        ("game",), "blueprint_refresh.py",
+    )
+    LOCAL_VERSIONS["blueprint-refresh"] = "0.1.0"
 if (PROJECT / "patches/lift-performance/runtime/LiftPerformance.dll").is_file():
     BUNDLED["lift-performance"] = (
         "Lift Performance (preview)",
