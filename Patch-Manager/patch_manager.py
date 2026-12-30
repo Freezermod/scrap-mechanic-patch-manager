@@ -23,7 +23,7 @@ NOCLIP = "noclip"
 QUIET_POPUPS = "quiet-local-maps"
 POPUP_MODES = {"tiles": "Unpublished tiles and worlds", "all": "All error popups"}
 BULLET_EXPERIMENTS = "bullet-experiments"
-VERSIONED_RUNTIMES = (BULLET_EXPERIMENTS, QUIET_POPUPS, "water-performance", "lift-performance", "blueprint-refresh")
+VERSIONED_RUNTIMES = (BULLET_EXPERIMENTS, QUIET_POPUPS, "water-performance", "unlimited-zoom", "lift-retention", "lift-performance", "blueprint-refresh")
 BULLET_PROFILES = {
     "parallel": "Parallel (two threads per group)",
     "native": "Native Parallel (all rows)",

@@ -2,7 +2,7 @@
 
 Grab a movable part of a creation or carry another player in Scrap Mechanic Creative. All blocks welded together into one rigid body move as a unit. You can freeze one side of a bearing, then grab the other side and swing it around the joint.
 
-The tool holds the point you clicked. Tracking speeds up gradually beyond 12 metres, and a short spring response gives the object weight. A curved beam follows the grabbed point as it catches up with your aim. The beam uses the game's Hologram shader.
+The tool holds the point you clicked. At pickup it estimates rotational inertia from the mass, position and dimensions of each welded shape. This keeps wide, lightly built wings from triggering excessive steering torque. Tracking speeds up gradually beyond 12 metres, and a short spring response gives the object weight. A curved beam follows the grabbed point as it catches up with your aim. The beam uses the game's Hologram shader.
 
 When a grab connects, the collar turns, the three claws open and vibrate, and the blue gauge fills from left to right. Dropping the object drains the gauge and fades the hum over 140 ms. A quick re-grab resumes the same loop. A miss opens the claws partway with a short bleep. Freezing and unfreezing use the same chime. Releasing several bodies together plays it once.
 
@@ -43,7 +43,7 @@ The stock E Use prompt may still appear over a switch during a grab. Release the
 - The host checks the first collision along a 16,384 m ray. Only objects loaded by the game can be hit. Remove the lift before grabbing a body.
 - Right-click to freeze a body, then use the same tool to grab its neighbour. For a bearing, drag the free end around the pivot or hold E to rotate around its axis. Shift snaps the rotation you add with E in 45° steps. For a piston, pull along its axis. The piston motor and travel limits still apply.
 - The tool checks for a direct bearing or piston connection to a body you froze when you start a grab. On a two-body mechanism the tool compensates for the free side’s weight at the frozen base.
-- On a heavy multi-body creation, grab a large chassis section for the strongest control. The tool helps connected bodies accelerate and turn with the chassis without setting their orientation. Small parts such as wheels can still turn on their bearings. Sections held separately by the same tool are excluded from this assistance.
+- On a heavy multi-body creation, grab a large chassis section for the strongest control. The tool helps connected bodies accelerate and turn with the chassis without setting their orientation. When one section accounts for at least 80% of the mass and weighs more than four times the grabbed part, the tool shares linear acceleration across the creation. Wheels can still turn on their bearings. Grab the fuselage or chassis to rotate the entire creation. Sections held separately by the same tool are excluded from this assistance.
 - Each tool can hold up to 16 frozen bodies. A freeze brakes motion and corrects drift. It is a temporary physical hold. Fast grabs can overshoot briefly, and collisions or powered joints may still displace the frozen body. Re-grab with the same tool to release it. A mass change can break a hold. Freezes end when the tool is destroyed or the world closes.
 - The installer never edits a save. Remove the tool from your hotbar and deselect the world mod before uninstalling it.
 

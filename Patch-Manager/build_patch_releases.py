@@ -39,6 +39,8 @@ OPTIONAL = {
 RELEASES = {**BUNDLED, **DOWNLOADABLE, **OPTIONAL}
 
 PAYLOADS = {
+    "lift-retention": ("lift_retention.py", "runtime/LiftRetention.dll"),
+    "unlimited-zoom": ("unlimited_zoom.py", "runtime/UnlimitedZoom.dll"),
     "blueprint-refresh": ("blueprint_refresh.py", "runtime/BlueprintRefresh.dll", "runtime/JSON-LICENSE.txt"),
     "quiet-local-maps": ("quiet_local_maps.py", "runtime/QuietLocalMaps.dll"),
     "world-builder-mcp": ("world_builder_mcp.py", "projects.py", "tile_format.py", "world_format.py", "landscape.py",
@@ -64,6 +66,8 @@ PAYLOADS = {
 
 def package_files(patch):
     root = PROJECT / "patches" / patch
+    if patch in ("lift-retention", "unlimited-zoom"):
+        yield root.parent / "native_installer.py", Path("native_installer.py")
     if patch == "gravity-tool":
         for name in ("noclip_patch.py", "runtime/NoclipLuaProxy.dll"):
             yield root.parent / "noclip" / name, Path("shared") / name

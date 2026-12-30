@@ -115,6 +115,12 @@ t:server_onFixedUpdate(0.025)
 assert(not t.grab and impulses==1)
 print("Player grabs, impulse limits, escape, invalid targets and timeout passed")
 
+local function shape(pos, size, mass)
+    return {worldPosition=pos, getBoundingBox=function() return size end,
+        getMass=function() return mass end,
+        xAxis=vec(1,0,0), yAxis=vec(0,1,0), zAxis=vec(0,0,1)}
+end
+
 local function body(id,z)
     return {
         id=id,worldRotation=sm.quat.new(0,0,0,1),
@@ -122,7 +128,9 @@ local function body(id,z)
         getMass=function() return 10 end,
         getCenterOfMassPosition=function() return vec(100,0,z) end,
         getVelocity=function() return vec(0,0,0) end, getAngularVelocity=function() return vec(0,0,0) end,
-        getLocalAabb=function() return vec(0,0,0),vec(10,2,2) end,
+        getShapes=function(b)
+            return {shape(b:getCenterOfMassPosition(),vec(2.5,0.5,0.5),b:getMass())}
+        end,
         getCreationId=function() return 42 end,
         getCreationJoints=function() return {} end,
         getCreationBodies=function(b) return b.group or {b} end
@@ -322,6 +330,59 @@ local far=sweep(100,68)
 assert(math.abs(near-0.025)<0.001 and far>=0 and far<near*0.5)
 assert(sweep(100,157)<0.01)
 print("Close tracking, distant sweeps and stopping passed")
+
+-- A sparse airframe must not behave like a solid box spanning both wings.
+-- These offset tips also check the sign of the off-diagonal inertia terms.
+do
+    local plane = body(50,0)
+    local reads = 0
+    plane.getShapes = function(b)
+        reads = reads + 1
+        local center = b:getCenterOfMassPosition()
+        local tip = b.worldRotation * vec(10,2,0)
+        local size = vec(1,1,1)
+        return {shape(center,size,9.8), shape(center+tip,size,0.1), shape(center-tip,size,0.1)}
+    end
+    plane.worldRotation = sm.quat.angleAxis(0.7,vec(0,1,0))
+    hit = plane
+    t:server_onCreate()
+    t:sv_action(grab,owner)
+    local part = t.grab.part
+    assert((part.size - vec(0.08+1/6,2+1/6,2.08+1/6)):length()<1e-6)
+    assert((part.cross - vec(-0.4,0,0)):length()<1e-6)
+    local torque
+    sm.physics.applyTorque=function(b,value,world)
+        assert(b == plane and world)
+        torque = value
+    end
+    t.grab.rotation = plane.worldRotation * sm.quat.angleAxis(0.02,vec(1,0,0))
+    t:server_onFixedUpdate(0.025)
+    local expected = plane.worldRotation * vec(part.size.x,-0.4,0) * (10*2*math.sin(0.01)*16*0.54)
+    assert((torque-expected):length()<1e-6)
+    t:server_onFixedUpdate(0.025)
+    assert(reads==1)
+    sm.physics.applyTorque=noop
+end
+print("Sparse airframe inertia, rotated axes and per-grab caching passed")
+
+-- The spin of a light articulated part must not drive the whole airframe.
+do
+    local fuselage, wheel, tail = body(61,0), body(62,3), body(63,9)
+    fuselage.getMass = function() return 1000 end
+    wheel.group = {wheel, fuselage, tail}
+    wheel.getAngularVelocity = function() return vec(8,0,0) end
+    t:server_onCreate()
+    hit = wheel
+    t:sv_action(grab,owner)
+    assert(t.grab.assist and t.grab.translationOnly)
+    t.grab.position = t.grab.position + vec(0,1,0)
+    t:server_onFixedUpdate(0.025)
+    local dv = wheel.impulse / wheel:getMass()
+    assert(dv.y > 0 and (fuselage.impulse / fuselage:getMass() - dv):length() < 1e-6)
+    assert((tail.impulse / tail:getMass() - dv):length() < 1e-6)
+    t:server_onCreate()
+end
+print("Light articulated parts share translation without transferring spin")
 
 -- Test a heavy chassis. Its bogies should help carry the load, while
 -- independently pinned, actively grabbed or detached bodies are excluded.

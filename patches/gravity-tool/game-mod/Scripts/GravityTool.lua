@@ -511,38 +511,67 @@ local function movable(body)
     return sm.exists(body) and body:isDynamic() and not body:isOnLift() and body:isLiftable()
 end
 
+local ZERO = vec(0,0,0)
+
+-- Approximate each welded shape by its own box. A single box around the
+-- entire body puts too much mass at the tips of wings and long outriggers.
+-- Accumulate the inertia tensor once, in body coordinates, at grab time.
+local function inertia(body, center, inv)
+    local shapes = body:getShapes()
+    local xx, yy, zz, xy, xz, yz, mass = 0,0,0,0,0,0,0
+    for _, shape in ipairs(shapes) do
+        local m = shape:getMass()
+        local r = inv * (shape.worldPosition - center)
+        local size = shape:getBoundingBox()
+        local d = shape.xAxis * size.x + shape.yAxis * size.y + shape.zAxis * size.z
+        xx = xx + m * (r.x*r.x + d.x*d.x/12)
+        yy = yy + m * (r.y*r.y + d.y*d.y/12)
+        zz = zz + m * (r.z*r.z + d.z*d.z/12)
+        xy, xz, yz = xy - m*r.x*r.y, xz - m*r.x*r.z, yz - m*r.y*r.z
+        mass = mass + m
+    end
+    if mass > 0 then
+        return vec(yy+zz,xx+zz,xx+yy) / mass, vec(xy,xz,yz) / mass
+    end
+    return ZERO, ZERO
+end
+
 local function heldBody(body, pivot)
-    local lo, hi = body:getLocalAabb()
-    local s = (hi - lo) * 0.25
-    local x, y, z = s.x*s.x, s.y*s.y, s.z*s.z
-    return {body = body, offset = conjugate(body.worldRotation) * (pivot - body:getCenterOfMassPosition()),
-        size = vec(y+z,x+z,x+y) / 12,
-        mass = body:getMass()}
+    local center, inv = body:getCenterOfMassPosition(), conjugate(body.worldRotation)
+    local size, cross = inertia(body, center, inv)
+    return {body = body, offset = inv * (pivot - center),
+        size = size, cross = cross, mass = body:getMass()}
 end
 
 -- Only the selected section gets a target pose. On a heavy chassis, share
 -- acceleration with the load so a long consist doesn't act as a lever.
--- Leave two-body joints and small parts such as individual wheels alone.
+-- Leave two-body joints and mechanisms with a pinned base alone.
 local function loadAssist(h, pins)
     local part = h.part
+    h.translationOnly, h.neighbour = false, nil
     local bodies = part.body:getCreationBodies()
     if #bodies == 2 then
         local other = bodies[1] == part.body and bodies[2] or bodies[1]
         h.neighbour = other
     end
     if #bodies < 3 then return end
-    local mass = 0
+    local mass, largest = 0, 0
     for _, other in ipairs(bodies) do
         if pins[other.id] or not other:isDynamic() then return end
         local m = other:getMass()
-        if m > 4 * part.mass then return end
+        largest = math.max(largest, m)
         mass = mass + m
     end
-    if mass > part.mass * 1.4 then return bodies end
+    if largest > 4 * part.mass then
+        -- A small part cannot lift a dominant chassis through a joint.
+        -- Share translation, but never use a wheel's spin to turn the chassis.
+        if largest < mass * 0.8 then return end
+        h.translationOnly = true
+    end
+    return bodies
 end
 
 local STEP = 1 / 40
-local ZERO = vec(0,0,0)
 
 local function supportLoad(h, center, acceleration, angular, spin, pins, grabbed)
     local body = h.part.body
@@ -552,12 +581,14 @@ local function supportLoad(h, center, acceleration, angular, spin, pins, grabbed
     for _, other in ipairs(h.assist) do
         if other ~= body and sm.exists(other) and not pins[other.id] and other ~= grabbed
                 and other:getCreationId() == id and other:isDynamic() then
-            local arm = other:getCenterOfMassPosition() - center
-            -- Include the change in tangential speed and the inward pull
-            -- of the turn. Never assign another section an orientation.
-            local turn = angular:cross(arm) + omega:cross(omega:cross(arm)) * STEP
-            local slip = other:getVelocity() - v - w:cross(arm)
-            local dv = acceleration + limited(turn - slip * 0.18, 20)
+            local dv = acceleration
+            if not h.translationOnly then
+                local arm = other:getCenterOfMassPosition() - center
+                -- Include the tangential and inward acceleration of the turn.
+                local turn = angular:cross(arm) + omega:cross(omega:cross(arm)) * STEP
+                local slip = other:getVelocity() - v - w:cross(arm)
+                dv = dv + limited(turn - slip * 0.18, 20)
+            end
             sm.physics.applyImpulse(other, dv * other:getMass(), true)
         end
     end
@@ -643,7 +674,10 @@ local function steer(h, pos, rotation, gravity, pins, grabbed)
     end
     local i = part.size
     local turn = inv * angular
-    local torque = vec(turn.x*i.x,turn.y*i.y,turn.z*i.z) * part.mass
+    local c = part.cross
+    local torque = vec(turn.x*i.x + turn.y*c.x + turn.z*c.y,
+                       turn.x*c.x + turn.y*i.y + turn.z*c.z,
+                       turn.x*c.y + turn.y*c.z + turn.z*i.z) * part.mass
     sm.physics.applyTorque(b, b.worldRotation * torque + moment, true)
     return true
 end

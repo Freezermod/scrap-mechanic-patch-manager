@@ -13,3 +13,5 @@ __pycache__/
 /patches/quiet-local-maps/runtime/QuietLocalMaps.dll
 /patches/lift-performance/runtime/LiftPerformance.dll
 /patches/blueprint-refresh/runtime/BlueprintRefresh.dll
+/patches/lift-retention/runtime/LiftRetention.dll
+/patches/unlimited-zoom/runtime/UnlimitedZoom.dll

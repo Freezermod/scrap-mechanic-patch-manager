@@ -51,6 +51,20 @@ if (PROJECT / "patches/bullet-experiments/runtime/BulletExperiments.dll").is_fil
         ("game",), "bullet_experiments.py",
     )
     LOCAL_VERSIONS["bullet-experiments"] = "0.13.0"
+if (PROJECT / "patches/lift-retention/runtime/LiftRetention.dll").is_file():
+    BUNDLED["lift-retention"] = (
+        "Lift Retention",
+        "Keep a selected creation loaded while carrying it across procedural worlds. Tested in single-player Better Map. Requires SM-DLL-Injector 1.8 and game 0.7.3.776.",
+        ("game",), "lift_retention.py",
+    )
+    LOCAL_VERSIONS["lift-retention"] = "0.1.0"
+if (PROJECT / "patches/unlimited-zoom/runtime/UnlimitedZoom.dll").is_file():
+    BUNDLED["unlimited-zoom"] = (
+        "Unlimited Zoom",
+        "Zoom out beyond 10 steps on foot or in a seat with the normal camera controls. Requires SM-DLL-Injector 1.8 and game 0.7.3.776.",
+        ("game",), "unlimited_zoom.py",
+    )
+    LOCAL_VERSIONS["unlimited-zoom"] = "0.1.0"
 if (PROJECT / "patches/blueprint-refresh/runtime/BlueprintRefresh.dll").is_file():
     BUNDLED["blueprint-refresh"] = (
         "Blueprint Refresh",
