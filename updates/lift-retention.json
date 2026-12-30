@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "id": "lift-retention",
+  "name": "Lift Retention",
+  "description": "Keep a selected creation loaded while carrying it across procedural worlds. Tested in single-player Better Map. Requires SM-DLL-Injector 1.8 and game 0.7.3.776.",
+  "version": "0.1.0",
+  "entry_point": "lift_retention.py",
+  "paths": [
+    "game"
+  ],
+  "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/lift-retention-v0.1.0/lift-retention-0.1.0.zip",
+  "sha256": "3bdebf849dcb704cdb0a1dcbea024e3e39acf9986ec961499ceb8f70c9343d43"
+}

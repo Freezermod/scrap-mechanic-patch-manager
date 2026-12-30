@@ -6,6 +6,7 @@
     "updates/gravity-tool.json",
     "updates/larger-block-selection.json",
     "updates/lift-performance.json",
+    "updates/lift-retention.json",
     "updates/multiplayer-sync.json",
     "updates/networking-fix.json",
     "updates/noclip.json",
@@ -14,6 +15,7 @@
     "updates/renderer-performance.json",
     "updates/scrap-mechanics-mcp.json",
     "updates/slim-connect-tool.json",
+    "updates/unlimited-zoom.json",
     "updates/water-performance.json",
     "updates/world-builder-mcp.json"
   ]
