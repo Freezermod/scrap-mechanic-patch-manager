@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "id": "blueprint-refresh",
+  "name": "Blueprint Refresh",
+  "description": "Show new local blueprints while the lift browser is open. Requires SM-DLL-Injector 1.8 and game 0.7.3.776.",
+  "version": "0.1.0",
+  "entry_point": "blueprint_refresh.py",
+  "paths": [
+    "game"
+  ],
+  "archive": "https://github.com/Freezermod/scrap-mechanic-patch-manager/releases/download/blueprint-refresh-v0.1.0/blueprint-refresh-0.1.0.zip",
+  "sha256": "ab935ffcd9b1fc574295de9f8496fe5e0e270304284f443ec73fe7c6c379cdce"
+}

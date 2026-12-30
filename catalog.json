@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "patches": [
+    "updates/blueprint-refresh.json",
     "updates/bullet-experiments.json",
     "updates/gravity-tool.json",
     "updates/larger-block-selection.json",
