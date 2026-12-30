@@ -15,7 +15,7 @@ Patch Manager 1.3.0 and later automatically discover patches from the [official 
 - [Patch Manager setup and updates](Patch-Manager/README.md)
 - [Noclip controls](Patch-Manager/README.md#noclip)
 - [Bullet Experiments solver profiles](patches/bullet-experiments/README.md)
-- [Blueprint Refresh for live imports from disk](patches/blueprint-refresh/README.md)
+- [Blueprint Refresh for live blueprints and local mods](patches/blueprint-refresh/README.md)
 - [Lift Performance for large creations](patches/lift-performance/README.md)
 - [Gravity Tool for Creative mode](patches/gravity-tool/README.md)
 - [Larger Block Selection](patches/larger-block-selection/README.md)

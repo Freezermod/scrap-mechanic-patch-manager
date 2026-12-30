@@ -54,10 +54,10 @@ if (PROJECT / "patches/bullet-experiments/runtime/BulletExperiments.dll").is_fil
 if (PROJECT / "patches/blueprint-refresh/runtime/BlueprintRefresh.dll").is_file():
     BUNDLED["blueprint-refresh"] = (
         "Blueprint Refresh",
-        "Show new local blueprints while the lift browser is open. Requires SM-DLL-Injector 1.8 and game 0.7.3.776.",
+        "Refresh blueprints in play and new Mods content in the menu. Requires SM-DLL-Injector 1.8 and game 0.7.3.776.",
         ("game",), "blueprint_refresh.py",
     )
-    LOCAL_VERSIONS["blueprint-refresh"] = "0.1.0"
+    LOCAL_VERSIONS["blueprint-refresh"] = "0.2.0"
 if (PROJECT / "patches/lift-performance/runtime/LiftPerformance.dll").is_file():
     BUNDLED["lift-performance"] = (
         "Lift Performance (preview)",
@@ -349,6 +349,8 @@ def catalog():
     }
     # Keep the public snapshot and explicit overrides ahead of third-party lists.
     patches.update(snapshot())
+    if "blueprint-refresh" in BUNDLED:
+        patches["blueprint-refresh"]["description"] = BUNDLED["blueprint-refresh"][1]
     if "lift-performance" in patches and (PROJECT / "previews/lift-performance.json").is_file():
         patches["lift-performance"]["source"] = urljoin(OFFICIAL, "updates/lift-performance.json")
     for subscription in subscriptions().values():

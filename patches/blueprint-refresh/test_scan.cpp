@@ -39,4 +39,59 @@ int main(int argc, char **argv) {
     std::ofstream(meta) << R"({"type":"Tile","localId":"01234567-89AB-CDEF-0123-456789abcdef"})";
     scan.run();
     assert(scan.ready.empty());
+
+    scan.mods = scan.root / "Mods";
+    fs::create_directory(scan.mods);
+    auto mod = scan.mods / "1234";
+    fs::create_directory(mod);
+    auto describe = [&](const std::string &type) {
+        Json desc = {{"type", type}, {"localId", "01234567-89ab-cdef-0123-456789abcdef"}};
+        std::ofstream(mod / "description.json") << desc;
+        scan.checked.clear();
+        scan.pending.clear();
+    };
+    scan.inMenu = false;
+    describe("Blueprint");
+    std::ofstream(mod / "blueprint.json") << R"({"bodies":[]})";
+    scan.run();
+    assert(scan.ready.size() == 1 && scan.ready.front().allowed(false));
+    std::ofstream(mod / "blueprint.json") << "{";
+    assert(!scan.unchanged(scan.ready.front()));
+    scan.run();
+    assert(scan.ready.empty());
+
+    describe("Custom Game");
+    std::ofstream(mod / "config.json") << "{";
+    scan.run();
+    scan.run();
+    assert(scan.ready.empty());
+    std::ofstream(mod / "config.json") << "{}";
+    scan.run();
+    scan.run();
+    assert(scan.ready.empty());
+    scan.inMenu = true;
+    scan.run();
+    assert(scan.ready.size() == 1 && !scan.ready.front().allowed(false));
+    assert(scan.ready.front().allowed(true));
+    scan.run();
+    assert(scan.ready.empty());
+
+    for (auto type : {"Tile", "World", "Unknown"}) {
+        describe(type);
+        scan.run();
+        scan.run();
+        assert(scan.ready.empty());
+    }
+    std::ofstream(mod / "sample.tile") << "test";
+    std::ofstream(mod / "sample.world") << "test";
+    for (auto type : {"Tile", "World", "Terrain Assets", "Blocks and Parts",
+                      "Challenge Pack", "Challenge Level"}) {
+        describe(type);
+        scan.run();
+        assert(scan.ready.empty());
+        scan.run();
+        assert(scan.ready.size() == 1 && scan.ready.front().path == mod);
+        scan.run();
+        assert(scan.ready.empty());
+    }
 }

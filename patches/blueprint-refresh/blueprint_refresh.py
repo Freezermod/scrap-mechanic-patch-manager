@@ -11,11 +11,13 @@ from filelock import FileLock, Timeout
 
 
 MODULE = "BlueprintRefresh.dll"
-RUNTIME_VERSION = "0.1.0"
+RUNTIME_VERSION = "0.2.0"
+PREVIOUS_RUNTIME = "53bcefa56bece226bba6d34dda5ef245f0da86ec7e8469fc957e3892a891abf1"
 LOADER_HASH = "ed379e2fe4063a2e183a6240534e684e0fa942cba061783c77be8599f5b03e64"
 REGIONS = (
-    (0x394410, 0x15e, "f2b9ed4082b512c79e3433fe54b96fa39339749a313a55264dcda6f4b81c1da4"),
-    (0x31d960, 0x74, "2d71643507f3af360f04bde6a639b36109b36b5e6ba360dd640e30bf0d842663"),
+    (0x3f7d90, 0x3c, "f92ef06de29ea7a0f1a143642fcbe372664a8c3277ddcdf5a862bd97c3d1534b"),
+    (0x42d700, 0x300, "a2b7e364eb00834c22d3dab7fa44598f6730e8845d13fc40c6dada5e3c653775"),
+    (0x6190b0, 0x4a0, "778244c253a7468376fc657976114f85343fb18f266099705e7271d4c0c0497c"),
     (0x6141d0, 0xb30, "1af5a5c610a339018fabbfa646b94a0f31d5d468f5e2a1c4c64198a05532e518"),
     (0x53fbd0, 0x50, "24d760ba509dbab4d894a73b21c4221791ce4b3046d9af766febe90709a309cd"),
     (0x26bf70, 0x40, "8c031324d174142d30b737175df8b0fcfc079a38dceb00f2debd267da8194793"),
@@ -84,13 +86,13 @@ def configure(game, action):
     loaded = loader.is_file() and sha256(loader.read_bytes()).hexdigest() == LOADER_HASH
     payload = Path(__file__).resolve().parent / "runtime" / MODULE
     if action == "status":
-        version = None
+        version = "0.1.0" if current == PREVIOUS_RUNTIME else None
         if payload.is_file() and current == sha256(payload.read_bytes()).hexdigest():
             version = RUNTIME_VERSION
         return {"runtime_version": version, "enabled": supported and loaded, "module_installed": True,
                 "supported": supported, "loader_installed": loaded}
     if not supported:
-        raise ValueError("Blueprint Refresh requires the original 0.7.3.776 lift and UGC routines.")
+        raise ValueError("Blueprint Refresh requires the original 0.7.3.776 menu, play and UGC routines.")
     if not loaded:
         raise ValueError("Install SM-DLL-Injector 1.8 first. Networking Fix includes this loader.")
     data = payload.read_bytes()
